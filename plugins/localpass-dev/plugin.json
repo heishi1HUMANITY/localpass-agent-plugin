@@ -1,0 +1,20 @@
+{
+  "name": "localpass-dev",
+  "displayName": "LocalPass Issue-Driven Dev",
+  "version": "1.0.0",
+  "description": "Issue-driven engineering workflow, GitHub Projects v2 Kanban triage, carbon security reviews, and TLA+/guardrail verification skills for LocalPass.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "heishi1HUMANITY",
+    "url": "https://github.com/heishi1HUMANITY"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/heishi1HUMANITY/localpass-agent-plugin"
+  },
+  "suggestedPrompts": [
+    "Pick the next highest-priority unblocked LocalPass issue from Kanban and propose a design",
+    "Triage and file a new LocalPass GitHub issue with proper FEAT/LP mapping and Kanban fields",
+    "Promote a bug class downward into scripts/guardrails.mjs or formal/*.tla with full sync"
+  ]
+}

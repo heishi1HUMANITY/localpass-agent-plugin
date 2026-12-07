@@ -1,0 +1,121 @@
+---
+name: localpass-ticket-flow
+description: >-
+  Executes the end-to-end LocalPass issue-driven delivery workflow: GitHub
+  Projects v2 Kanban ticket selection (Todo / In Progress / Done), spec-aligned
+  design, independent carbon design review, branch implementation, unified
+  verification gate, independent carbon implementation review, fix and re-review
+  loop, PR creation, CI watch, merge, and Kanban status transitions. Use when
+  asked to pick, design, implement, review, or deliver a LocalPass GitHub issue.
+---
+
+# LocalPass Ticket Delivery Flow
+
+This skill runs the end-to-end LocalPass issue-driven engineering loop in strict accordance with `AGENTS.md`, `docs/DEVELOPMENT_FLOW.md` (Inverted Pyramid), `docs/FEATURE_MAP.md`, and `spec/protocol.md`.
+
+Helper scripts & reference guides:
+- [kanban.ps1](./scripts/kanban.ps1) — Zero-dependency PowerShell helper for inspecting Project `#1` (`LocalPass Roadmap & Security Kanban`) and updating `Status` (`Todo` / `In Progress` / `Done`), `Priority`, `Track`, and `Area`.
+- [carbon-reviewer.md](./references/carbon-reviewer.md) — Read-only `carbon` subagent definition and review packet templates.
+- [kanban-gh-commands.md](./references/kanban-gh-commands.md) — Direct Windows PowerShell `gh.exe` (`-R heishi1HUMANITY/local-pass`) commands for PR creation, CI watching, merging, and Kanban fallback.
+
+Related skills in `localpass-dev`:
+- Need to file, split, or re-triage an issue before implementing? Load `localpass-issue-triage`.
+- Touching `scripts/guardrails.mjs`, `formal/*.tla`, or `formal/conformance/`? Load `localpass-formal-guardrails`.
+
+---
+
+## Stage 1: Kanban Inspection & Ticket Selection
+
+1. Inspect the LocalPass GitHub Projects v2 Kanban board (Project `#1`) using [kanban.ps1](./scripts/kanban.ps1):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action board
+   ```
+   - Project `#1` currently defines three `Status` columns: **`Todo` -> `In Progress` -> `Done`** (always verify dynamic column options via `kanban.ps1` / `gh project field-list` rather than hardcoding non-existent columns like `In Review`).
+   - Also check `gh pr list -R heishi1HUMANITY/local-pass --state open` and `git log -n 10 --oneline` to verify recently merged prerequisites and avoid colliding with open PRs.
+   - If the target issue is not yet on Project `#1`, register it via `kanban.ps1 -Action add -Issue <N> -Status "Todo" ...`.
+2. Select the highest-priority unblocked ticket (`#<N>`, ordered `P0` > `P1` > `P2`, respecting track dependencies).
+3. Read the full issue body (`gh issue view <N> -R heishi1HUMANITY/local-pass`).
+4. **Checkpoint (unless waived by the user)**: Report the selected ticket and why it is the top unblocked priority at Stage 1 when requested, and/or report the ticket plus the `carbon`-reviewed design proposal right after Stage 3 before starting Stage 4 code edits.
+
+## Stage 2: Spec-Aligned Design
+
+1. Read the canonical documents for the ticket's area:
+   - `spec/protocol.md`
+   - `docs/FEATURE_MAP.md`
+   - `docs/DEVELOPMENT_FLOW.md`
+   - `AGENTS.md`
+   - `deny.toml`, `scripts/check-licenses.mjs`, and `scripts/guardrails.mjs`
+2. Sync with `origin/main` (`git fetch origin`) and inspect recent merged PRs so lockfiles (`Cargo.lock`, `extension/package-lock.json`), CI SHA pins (`LP-CI-001`), and `publish = false` rules are respected.
+3. Produce a concrete design covering:
+   - Target `FEAT-xx` ID(s) from `docs/FEATURE_MAP.md` (mapped directly to `.github/PULL_REQUEST_TEMPLATE.md`)
+   - Crate/context boundaries (`LP-ARCH-001` / `LP-ARCH-002`)
+   - Protocol/crypto/zeroize/origin/replay/CSPRNG invariants (`LP-SEC-001..005`, `LP-SPEC-001`)
+   - Cross-language test vectors (`spec/*.json`), TLA+/conformance sync (`LP-DOC-001/002`), and **Promote Downward** opportunities (enforcing bug classes via types, `scripts/guardrails.mjs`, property tests, or `formal/*.tla`)
+   - Exact verification plan.
+
+## Stage 3: Independent `carbon` Design Review
+
+1. Define the read-only `carbon` subagent (`EnableWriteTools: false`) using [carbon-reviewer.md](./references/carbon-reviewer.md).
+2. Invoke `carbon` (`Model: "inherit"`) with the task selection background and detailed design proposal.
+3. Resolve every `BLOCKER` and `MAJOR` (and applicable `MINOR`) finding in the design before editing code. If `carbon` returns `REJECT` or raises `BLOCKER` design findings requiring an architectural pivot, revise the design and send it back to the design `carbon` reviewer via `send_message` until approved before entering Stage 4.
+
+## Stage 4: Branch, Kanban `In Progress` & Implementation
+
+1. Run `git status -sb` first so uncommitted or untracked local files (e.g., `.codex-attachments/`, local design mockups, or `docs/reviews/`) are never carried over, overwritten, or staged accidentally. Create a clean branch directly from `origin/main`:
+   `<type>/issue-<N>-<short-slug>` (e.g., `feat/issue-56-android-uniffi-core`, `fix/issue-60-unpair-cancel-zeroize`).
+2. Move the Kanban card to **`In Progress`**:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action set -Issue <N> -Status "In Progress"
+   ```
+   *(If work is later aborted or blocked, move Status back to `Todo`.)*
+3. Implement minimal, boundary-respecting changes following `AGENTS.md` hard rules (zero `todo!()`, `dbg!()`, `std::thread::sleep`, raw timers outside `extension/src/shared/timers.ts`, non-main `println!`, clipboard/storage APIs, or excuse comments).
+4. Supply-chain & dependency checks when adding/updating dependencies:
+   - **Rust**: Verify `deny.toml` allowlists (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `Unicode-3.0`), advisories (`yanked = "deny"`), bans (`wildcards = "deny"`), and sources (`crates.io` only, no git deps); run `cargo deny --locked check` (if installed) and keep `Cargo.lock` updated for `--locked`.
+   - **Extension / Android**: Run `npm audit --audit-level=moderate` (in `extension/`) and `node scripts/check-licenses.mjs` (plus `--android-licenses` after `:app:licensee` when touching Android dependencies).
+5. Run the unified verification gate:
+   - On Windows PowerShell 5.1, initialize MSVC `vcvars64.bat` in `cmd /c` if `link.exe` is not on `PATH` (running a `.bat` directly in PowerShell drops its environment variables):
+     `cmd /c "call C:\BuildTools\VC\Auxiliary\Build\vcvars64.bat >nul && powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1"`
+   - Otherwise run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1`. Note that `scripts/verify-all.ps1` runs `cargo check --locked --target wasm32-unknown-unknown -p localpass-core` unconditionally.
+   - **Conditional Android Gradle verification**: `scripts/verify-all.ps1` does **not** invoke Gradle (it only checks pre-existing traces in `android\app\build\conformance-traces`). Whenever touching `android/`, `spec/*.json`, `spec/protocol.md`, or `formal/conformance/`, run `.\android\gradlew.bat -p android testDebugUnitTest compileDebugAndroidTestKotlin :app:licensee --no-daemon`, `node scripts/check-licenses.mjs --android-licenses android/app/build/reports/licensee/androidRelease/artifacts.json`, and `com.localpass.app.conformance.*` (when conformance vectors/specs change) if local Android SDK/JDK is available; otherwise explicitly record the local gap and verify CI Android jobs pass before merge.
+   - Inspect `docs/verification/latest-report.md` and confirm every check is **PASS**.
+
+## Stage 5: Independent `carbon` Implementation Review
+
+1. Launch a **fresh** `carbon` subagent (`invoke_subagent` with `TypeName: "carbon"`, `Role: "Carbon Implementation Reviewer"`, `Model: "inherit"`) so implementation auditing is independent of the design reviewer context.
+2. Because `carbon` is read-only (`EnableWriteTools: false`) and has no shell or `git` tool, supply the full audit packet from [carbon-reviewer.md](./references/carbon-reviewer.md):
+   - `git diff origin/main --stat` output
+   - Exact list of all added/modified/deleted **absolute file paths**
+   - For complex diffs, key inline hunks or a scratch diff file path under `<Artifact Directory Path>/scratch/` readable via `read_file`
+   - Exact absolute paths to `Cargo.lock`, `deny.toml`, `scripts/guardrails.mjs`, `docs/FEATURE_MAP.md`, `.github/workflows/ci.yml`, and `docs/verification/latest-report.md`.
+
+## Stage 6: Fix Findings & Local Re-verification
+
+1. Address all `BLOCKER` and `MAJOR` findings (and clean `MINOR` items) from `carbon`.
+2. Run `cargo fmt --all`, re-run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1` (with `cmd /c "... vcvars64.bat ..."` if needed), and re-run any applicable conditional Android Gradle or supply-chain checks.
+3. Inspect `docs/verification/latest-report.md` to confirm **PASS**.
+
+## Stage 7: `carbon` Re-review Loop
+
+1. Resume the implementation reviewer via `send_message` with the list of fixes, updated **absolute file paths**, diff summary/hunks (or scratch diff path), and local verification results.
+2. If `carbon` reports any remaining `BLOCKER` or `MAJOR` (or a new regression), return to Stage 6 and repeat.
+3. Proceed to Stage 8 **only** when `carbon` returns Verdict **`APPROVE`** with 0 `BLOCKER` and 0 `MAJOR` findings.
+
+## Stage 8: Commit, PR, CI Watch & Merge
+
+1. Check `git status -sb`. **Never** run `git add -A` or `git add .`. Stage explicit file paths belonging to Issue `#<N>` only (never stage unrelated local untracked files). Note that `docs/verification/latest-report.md` is tracked in git, overwritten by `scripts/verify-all.ps1`, and checked in `.github/PULL_REQUEST_TEMPLATE.md` — stage it intentionally after confirming it reflects the final PASS run. Inspect `git diff --cached --stat` and `git diff --cached` before committing.
+2. Commit with a conventional commit message referencing `(#<N>)` and push (`git push -u origin <branch>`).
+3. Create the PR targeting `main` following `.github/PULL_REQUEST_TEMPLATE.md` with `Closes #<N>` in the body (see [kanban-gh-commands.md](./references/kanban-gh-commands.md)).
+   - *Kanban Status during PR review*: Keep the card in **`In Progress`** on Project `#1` (since Project `#1` uses `Todo` / `In Progress` / `Done`; if an `In Review` option is added later, transition to it via `kanban.ps1`). GitHub automatically links the PR under `Linked pull requests`.
+4. Watch all CI checks until completion (`gh pr checks <PR_NUMBER> -R heishi1HUMANITY/local-pass --watch --interval 15`, retrying briefly if Actions hasn't registered workflows yet).
+   - If any CI job fails (e.g., newer Rust toolchain clippy lints in CI) and requires a commit after Stage 7, inspect `gh run view <run_id> -R heishi1HUMANITY/local-pass --log-failed`, fix locally, re-verify, push, and **return to Stage 7** for focused `carbon` re-review via `send_message` (or a fresh `carbon` instance if closed) before merging so the `APPROVE` invariant holds for the exact merged commit. **Never merge with failing CI.**
+5. Once all CI checks pass and `carbon` has approved the final commit, merge the PR (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge`).
+
+## Stage 9: Sync `main`, Kanban `Done` & Final Report
+
+1. Switch back to `main`, fast-forward (`git pull --ff-only origin main`), and delete the merged feature branch locally and remotely.
+2. Confirm PR state is `MERGED` and Issue `#<N>` state is `CLOSED`.
+3. Move the Kanban card to **`Done`**:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action set -Issue <N> -Status "Done"
+   ```
+4. Report to the user: PR link, `carbon` final verdict, CI job summary, and Issue/Kanban status.
