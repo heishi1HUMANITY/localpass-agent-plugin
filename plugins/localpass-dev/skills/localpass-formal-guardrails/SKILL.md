@@ -18,18 +18,18 @@ LocalPass follows the **Inverted Pyramid** (`docs/DEVELOPMENT_FLOW.md`): wheneve
 ## 1. Adding or Hardening a Guardrail Rule (`scripts/guardrails.mjs`)
 
 Existing rule families:
-- `LP-ARCH-001` (Rust crate dependency boundaries: `pc-helper`, `localpass-core`, `localpass-transport`, `localpass-vault`)
-- `LP-ARCH-002` (MV3 extension `content` / `background` / `popup` isolation)
-- `LP-SEC-001` (MV3 permissions, zero clipboard/storage/innerHTML/eval)
+- `LP-ARCH-001` (Rust crate dependency boundaries: `pc-helper`, `localpass-core`, `localpass-transport`, `localpass-vault`, `localpass-core-ffi`, `localpass-wasm`)
+- `LP-ARCH-002` (MV3 extension `content` / `background` / `popup` isolation, including content-script ban on importing WASM or core `origin`/`password-generator`)
+- `LP-SEC-001` (MV3 permissions, `extension_pages` `'wasm-unsafe-eval'` CSP, no `.wasm` in `web_accessible_resources`, zero clipboard/storage/innerHTML/eval)
 - `LP-SEC-002` (Android `AndroidManifest.xml`, `KeystoreManager`, `SensitiveWindow`, `SensitiveSurfaceCoordinator`, `BiometricPrompt.CryptoObject`, external `Intent` ban on `MainActivity`, encrypted `PairingStore`)
 - `LP-SEC-003` (Extension popup sender verification)
 - `LP-SEC-004` (Conformance fixture/scenario/runner secret & synthetic-host hygiene)
-- `LP-SEC-005` (CSPRNG enforcement & test-RNG isolation in production TS/Kotlin)
+- `LP-SEC-005` (CSPRNG enforcement & test-RNG isolation in production TS/Kotlin and Rust `extension-wasm`/`password_gen.rs`)
 - `LP-SLOP-001` (Bans raw `setTimeout`/`setInterval` outside `timers.ts`, non-main `println!`/`print!`, `std::thread::sleep`, `todo!()`, `dbg!()`, `HACK:`/`FIXME:`/`workaround`)
-- `LP-SPEC-001` (Protocol & save constant sync across `spec/protocol.md`, Rust, and Android)
+- `LP-SPEC-001` (Protocol & save constant sync across `spec/protocol.md`, Rust, Android `uniffi.localpass_core_ffi`, Extension WASM delegation, and `// @generated` `native-protocol.ts` re-exports)
 - `LP-DOC-001` (14 TLA+ model & `.cfg` sync across 4 files + `docs/FEATURE_MAP.md` link/path/rule/operator/property integrity)
 - `LP-DOC-002` (English-only repository `.md` files except root `README.ja.md`)
-- `LP-CI-001` (40-char SHA-pinned GitHub Actions, `--locked` Cargo, `npm ci`, `./android/gradlew`, committed `Cargo.lock`)
+- `LP-CI-001` (40-char SHA-pinned GitHub Actions, `--locked` Cargo across workflows/scripts/`build-extension-wasm.mjs`/`run-scenarios.mjs`, `npm ci`, `./android/gradlew`, committed `Cargo.lock`)
 
 ### Procedure
 1. Strip comments before scanning code where appropriate (`stripRustTestSection`, `stripTsComments`, `stripKotlinComments`, `stripXmlComments`, `stripHashCommentsPerLine`) so explanatory comments or `#[cfg(test)]` modules do not trigger false positives or mask missing production constants.
