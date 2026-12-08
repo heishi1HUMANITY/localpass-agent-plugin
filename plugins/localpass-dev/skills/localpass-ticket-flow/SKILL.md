@@ -15,7 +15,7 @@ This skill runs the end-to-end LocalPass issue-driven engineering loop in strict
 
 Helper scripts & reference guides:
 - [kanban.ps1](./scripts/kanban.ps1) — Zero-dependency PowerShell helper for inspecting Project `#1` (`LocalPass Roadmap & Security Kanban`) and updating `Status` (`Todo` / `In Progress` / `Done`), `Priority`, `Track`, and `Area`.
-- [carbon-reviewer.md](./references/carbon-reviewer.md) — Read-only `carbon` subagent definition and review packet templates.
+- [carbon-reviewer.md](./references/carbon-reviewer.md) — Gemini 4 Carbon-pinned `swarm` reviewer protocol, read-only guardrails, and review packet templates.
 - [kanban-gh-commands.md](./references/kanban-gh-commands.md) — Direct Windows PowerShell `gh.exe` (`-R heishi1HUMANITY/local-pass`) commands for PR creation, CI watching, merging, and Kanban fallback.
 
 Related skills in `localpass-dev`:
@@ -55,9 +55,10 @@ Related skills in `localpass-dev`:
 
 ## Stage 3: Independent `carbon` Design Review
 
-1. Define the read-only `carbon` subagent (`EnableWriteTools: false`) using [carbon-reviewer.md](./references/carbon-reviewer.md).
-2. Invoke `carbon` (`Model: "inherit"`) with the task selection background and detailed design proposal.
-3. Resolve every `BLOCKER` and `MAJOR` (and applicable `MINOR`) finding in the design before editing code. If `carbon` returns `REJECT` or raises `BLOCKER` design findings requiring an architectural pivot, revise the design and send it back to the design `carbon` reviewer via `send_message` until approved before entering Stage 4.
+1. **Explicitly use the `swarm` tool** as specified in [carbon-reviewer.md](./references/carbon-reviewer.md) so the reviewer runs on **Gemini 4 Carbon** (never `invoke_subagent(..., Model: "inherit")`, which silently inherits lightweight executor models in Orchestrator mode).
+2. Resolve the exact Gemini 4 Carbon model identifier via `swarm{action:"models", all:true}` (stop and ask the user if unavailable or out of quota — never silently downgrade), set `swarm{action:"title", title:"Issue #<N> carbon review"}`, and spawn worker `carbon-design` (`workspace: "inherit"`, no `fork`, no `narrator`/`monitor`) with the read-only reviewer brief and design review packet. End the turn and await `@coordinator [done]` on the board.
+3. Resolve every `BLOCKER` and `MAJOR` (and applicable `MINOR`) finding in the design before editing code. If `carbon-design` returns `REJECT` or raises `BLOCKER` design findings requiring an architectural pivot, revise the design and post `@carbon-design ...` via `post_message` until approved before entering Stage 4.
+4. Once design review is approved, retire the design reviewer with `swarm{action:"kill", name:"carbon-design"}` and verify `git status -sb` is clean.
 
 ## Stage 4: Branch, Kanban `In Progress` & Implementation
 
@@ -84,12 +85,13 @@ Related skills in `localpass-dev`:
 
 ## Stage 5: Independent `carbon` Implementation Review
 
-1. Launch a **fresh** `carbon` subagent (`invoke_subagent` with `TypeName: "carbon"`, `Role: "Carbon Implementation Reviewer"`, `Model: "inherit"`) so implementation auditing is independent of the design reviewer context.
-2. Because `carbon` is read-only (`EnableWriteTools: false`) and has no shell or `git` tool, supply the full audit packet from [carbon-reviewer.md](./references/carbon-reviewer.md):
+1. Launch a **fresh** `swarm` worker named `carbon-impl` pinned to **Gemini 4 Carbon** (`workspace: "inherit"`, **without** `fork`) using [carbon-reviewer.md](./references/carbon-reviewer.md) so implementation auditing is independent of both the coordinator and `carbon-design` contexts. Verify via `swarm{action:"status"}` that `carbon-impl` runs on Gemini 4 Carbon.
+2. Supply the full audit packet from [carbon-reviewer.md](./references/carbon-reviewer.md) directly in the `brief` (so `carbon-impl` inspects exact scope without guessing paths):
    - `git diff origin/main --stat` output
-   - Exact list of all added/modified/deleted **absolute file paths**
+   - Exact list of all added (including untracked new files), modified, and deleted **absolute file paths**
    - For complex diffs, key inline hunks or a scratch diff file path under `<Artifact Directory Path>/scratch/` readable via `read_file`
    - Exact absolute paths to `Cargo.lock`, `deny.toml`, `scripts/guardrails.mjs`, `docs/FEATURE_MAP.md`, `.github/workflows/ci.yml`, and `docs/verification/latest-report.md`.
+3. Read `carbon-impl`'s verdict from the board (`read_board`) and confirm via `git status -sb` that the read-only reviewer made zero edits to the working tree.
 
 ## Stage 6: Fix Findings & Local Re-verification
 
@@ -99,9 +101,9 @@ Related skills in `localpass-dev`:
 
 ## Stage 7: `carbon` Re-review Loop
 
-1. Resume the implementation reviewer via `send_message` with the list of fixes, updated **absolute file paths**, diff summary/hunks (or scratch diff path), and local verification results.
-2. If `carbon` reports any remaining `BLOCKER` or `MAJOR` (or a new regression), return to Stage 6 and repeat.
-3. Proceed to Stage 8 **only** when `carbon` returns Verdict **`APPROVE`** with 0 `BLOCKER` and 0 `MAJOR` findings.
+1. Keep `carbon-impl` alive in `waiting` state (0 token cost) during Stage 6, then wake it via `post_message` (`@carbon-impl ...`) with the list of fixes, updated **absolute file paths**, refreshed diff summary/hunks (or scratch diff path), and local verification results; await `@coordinator [done]` and inspect via `read_board`.
+2. If `carbon-impl` reports any remaining `BLOCKER` or `MAJOR` (or a new regression), return to Stage 6 and repeat.
+3. Proceed to Stage 8 **only** when `carbon-impl` returns Verdict **`APPROVE`** with 0 `BLOCKER` and 0 `MAJOR` findings (and `git status -sb` confirms no unintended reviewer edits).
 
 ## Stage 8: Commit, PR, CI Watch & Merge
 
@@ -110,8 +112,8 @@ Related skills in `localpass-dev`:
 3. Create the PR targeting `main` following `.github/PULL_REQUEST_TEMPLATE.md` with `Closes #<N>` in the body. **Never** pass Markdown via PowerShell double-quoted here-strings (`@"..."@`) + `--body` (PowerShell interprets backticks as escapes); write UTF-8 (no BOM) to a file and pass `--body-file`, then verify with `gh pr view --json body` (see [kanban-gh-commands.md](./references/kanban-gh-commands.md)).
    - *Kanban Status during PR review*: Keep the card in **`In Progress`** on Project `#1` (since Project `#1` uses `Todo` / `In Progress` / `Done`; if an `In Review` option is added later, transition to it via `kanban.ps1`). GitHub automatically links the PR under `Linked pull requests`.
 4. Wait ~10s after `git push` (so GitHub Actions registers runs) and watch all CI checks (`gh pr checks <PR_NUMBER> -R heishi1HUMANITY/local-pass --watch --interval 15`).
-   - If any CI job fails, inspect `gh run view <run_id> -R heishi1HUMANITY/local-pass --log-failed` and reproduce locally via unit tests before pushing diagnostic commits to the PR branch; once fixed, re-verify, push, and **return to Stage 7** for focused `carbon` re-review via `send_message` (or a fresh `carbon` instance if closed) before merging so the `APPROVE` invariant holds for the exact merged commit. **Never merge with failing CI.**
-5. Once all CI checks pass and `carbon` has approved the final commit, merge the PR (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge --delete-branch`).
+   - If any CI job fails, inspect `gh run view <run_id> -R heishi1HUMANITY/local-pass --log-failed` and reproduce locally via unit tests before pushing diagnostic commits to the PR branch; once fixed, re-verify, push, and **return to Stage 7** for focused `carbon` re-review via `post_message` to `@carbon-impl` (or spawn a fresh `carbon-impl-2` on Gemini 4 Carbon if `carbon-impl` was already killed) before merging so the `APPROVE` invariant holds for the exact merged commit. **Never merge with failing CI.**
+5. Once all CI checks pass and `carbon` has approved the final commit, retire any remaining reviewer worker (`swarm{action:"kill", name:"carbon-impl"}`) and merge the PR (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge --delete-branch`).
 
 ## Stage 9: Sync `main`, Kanban `Done` & Final Report
 

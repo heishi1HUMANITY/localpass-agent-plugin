@@ -5,7 +5,7 @@ Standalone Antigravity plugin repository bundling LocalPass's **Issue-Driven Dev
 ## Bundled Skills
 
 1. **`localpass-ticket-flow`** (`plugins/localpass-dev/skills/localpass-ticket-flow/`)
-   - End-to-end issue delivery loop: GitHub Projects v2 Kanban inspection (`Todo` / `In Progress` / `Done`), spec-aligned design, independent read-only `carbon` design review, branch creation (`<type>/issue-<N>-<slug>`), unified verification gate (`scripts/verify-all.ps1` + conditional Android Gradle + supply-chain audits), fresh `carbon` implementation review & re-review loop, PR creation (`Closes #<N>`), CI watch, merge, and Kanban completion.
+   - End-to-end issue delivery loop: GitHub Projects v2 Kanban inspection (`Todo` / `In Progress` / `Done`), spec-aligned design, independent Gemini 4 Carbon (`swarm`) design review, branch creation (`<type>/issue-<N>-<slug>`), unified verification gate (`scripts/verify-all.ps1` + conditional Android Gradle + supply-chain audits), fresh Gemini 4 Carbon (`swarm`) implementation review & re-review loop, PR creation (`Closes #<N>`), CI watch, merge, and Kanban completion.
    - Includes a zero-dependency PowerShell helper (`scripts/kanban.ps1`) for reliable Kanban inspection, item addition, and field updates (`Status`, `Priority`, `Track`, `Area`).
 
 2. **`localpass-issue-triage`** (`plugins/localpass-dev/skills/localpass-issue-triage/`)
