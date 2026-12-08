@@ -71,8 +71,9 @@ Closes #<ISSUE_NUM>
 [System.IO.File]::WriteAllText($bodyFile, $prBody, (New-Object System.Text.UTF8Encoding($false)))
 & $gh pr create -R $repo --base main --head "<BRANCH>" --title "<TITLE>" --body-file $bodyFile
 Remove-Item $bodyFile -Force -ErrorAction SilentlyContinue
+& $gh pr view <PR_NUM> -R $repo --json title,body   # Confirm no PowerShell backtick-escape mangling
 
-# Watch all CI checks until completion (retry after a few seconds if "no checks reported" immediately after push):
+# Wait ~10s after git push so Actions registers runs, then watch all CI checks until completion:
 & $gh pr checks <PR_NUM> -R $repo --watch --interval 15
 
 # Inspect failed CI logs if any check fails:
@@ -80,7 +81,7 @@ Remove-Item $bodyFile -Force -ErrorAction SilentlyContinue
 & $gh run view <RUN_ID> -R $repo --log-failed
 
 # Merge once all checks pass and carbon has approved the exact final commit:
-& $gh pr merge <PR_NUM> -R $repo --merge
+& $gh pr merge <PR_NUM> -R $repo --merge --delete-branch
 
 # Sync local main & delete merged branch safely:
 git checkout main

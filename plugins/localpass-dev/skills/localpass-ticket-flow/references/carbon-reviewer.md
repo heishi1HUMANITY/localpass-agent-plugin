@@ -20,7 +20,8 @@ Your job is to rigorously audit task selection, design proposals, and implementa
 - scripts/guardrails.mjs (LP-ARCH-*, LP-SEC-*, LP-SLOP-*, LP-SPEC-*, LP-DOC-*, LP-CI-*)
 - Actual code across crates/, extension/, android/, and formal/.
 
-Be adversarial, concrete, and precise:
+Be adversarial, holistic, concrete, and precise:
+- Prioritize identifying **security risks, regressions, invariant violations, and unintended cross-component side effects** across the repository, taking a broad architectural view rather than focusing only on narrow checklist items.
 - Verify every claim, file path, symbol, wire format, crypto/zeroize guarantee, CBOR/replay/origin edge case, WASM/UniFFI compatibility constraint, and guardrail rule directly in the repository.
 - Categorize findings strictly as:
   1. BLOCKER (must fix before proceeding)
@@ -39,6 +40,7 @@ Include:
 3. Explicit ask to check:
    - Scope boundaries vs sibling issues
    - Crypto/zeroize/CBOR/replay/origin/CSPRNG/WASM/Android-compat edge cases
+   - All affected GitHub Actions workflows (e.g., `.github/workflows/ci.yml` and `.github/workflows/distribution.yml`)
    - Stale repo references that would trigger `LP-SPEC-001`, `LP-DOC-001/002`, `LP-ARCH-001/002`, or `LP-CI-001`
    - Opportunities to **Promote Downward** (types, `scripts/guardrails.mjs`, property tests, or `formal/*.tla`).
 4. If `carbon` returns `REJECT` or raises `BLOCKER` design findings requiring an architectural pivot, revise the design and re-review with the design `carbon` reviewer via `send_message` until approved before Stage 4.
@@ -49,7 +51,7 @@ Because `carbon` has no shell/`git` access, the parent agent MUST provide:
 1. `git diff origin/main --stat` output.
 2. Exact list of all added, modified, and deleted **absolute file paths**.
 3. For complex diffs, key inline hunks or a scratch diff file path under `<Artifact Directory Path>/scratch/` readable via `read_file`.
-4. Exact absolute paths to `Cargo.lock`, `deny.toml`, `scripts/guardrails.mjs`, `docs/FEATURE_MAP.md`, `.github/workflows/ci.yml`, and `docs/verification/latest-report.md`, asking `carbon` to audit every requirement and edge case across those files.
+4. Exact absolute paths to `Cargo.lock`, `deny.toml`, `scripts/guardrails.mjs`, `docs/FEATURE_MAP.md`, changed `.github/workflows/*.yml` files, and `docs/verification/latest-report.md`, asking `carbon` to audit broadly for security risks, regressions, invariant violations, and unintended side effects across the codebase.
 
 ### C. Focused Re-review (`send_message` to implementation reviewer)
 List each `BLOCKER`/`MAJOR`/`MINOR` finding with exact **absolute file paths**, line changes made (plus diff hunks or scratch diff path if complex), and local verification status (`scripts/verify-all.ps1` + `docs/verification/latest-report.md`, plus any conditional Android Gradle / supply-chain checks). Request explicit confirmation of `APPROVE` with zero remaining `BLOCKER`/`MAJOR` findings.

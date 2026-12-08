@@ -45,7 +45,7 @@ Related skills in `localpass-dev`:
    - `docs/DEVELOPMENT_FLOW.md`
    - `AGENTS.md`
    - `deny.toml`, `scripts/check-licenses.mjs`, and `scripts/guardrails.mjs`
-2. Sync with `origin/main` (`git fetch origin`) and inspect recent merged PRs so lockfiles (`Cargo.lock`, `extension/package-lock.json`), CI SHA pins (`LP-CI-001`), and `publish = false` rules are respected.
+2. Sync with `origin/main` (`git fetch origin`), inspect all `.github/workflows/*.yml` files (including `ci.yml` and `distribution.yml`) when build/toolchain/dependency steps change, and inspect recent merged PRs so lockfiles (`Cargo.lock`, `extension/package-lock.json`), CI SHA pins (`LP-CI-001`), and `publish = false` rules are respected.
 3. Produce a concrete design covering:
    - Target `FEAT-xx` ID(s) from `docs/FEATURE_MAP.md` (mapped directly to `.github/PULL_REQUEST_TEMPLATE.md`)
    - Crate/context boundaries (`LP-ARCH-001` / `LP-ARCH-002`)
@@ -72,11 +72,12 @@ Related skills in `localpass-dev`:
 4. Supply-chain & dependency checks when adding/updating dependencies:
    - **Rust**: Verify `deny.toml` allowlists (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `Unicode-3.0`), advisories (`yanked = "deny"`), bans (`wildcards = "deny"`), and sources (`crates.io` only, no git deps); run `cargo deny --locked check` (if installed) and keep `Cargo.lock` updated for `--locked`.
    - **Extension / Android**: Run `npm audit --audit-level=moderate` (in `extension/`) and `node scripts/check-licenses.mjs` (plus `--android-licenses` after `:app:licensee` when touching Android dependencies).
-5. Run the unified verification gate:
-   - On Windows PowerShell 5.1, initialize MSVC `vcvars64.bat` in `cmd /c` if `link.exe` is not on `PATH` (running a `.bat` directly in PowerShell drops its environment variables):
+5. Run targeted checks first, then the unified verification gate:
+   - **Fast inner loop (during iterative edits)**: Run only affected layer checks (`node scripts/guardrails.mjs`, `node --test scripts/guardrails.test.mjs`, `cargo clippy --locked -p <crate> --all-targets -- -D warnings`, `cargo test --locked -p <crate>`, `npm test`) instead of re-running all 14 TLA+ models on every small edit.
+   - **Full gate (before Stage 5 `carbon` review and before final push, or whenever `formal/`, `scripts/`, or `spec/` changes)**: On Windows PowerShell 5.1, initialize MSVC `vcvars64.bat` in `cmd /c` if `link.exe` is not on `PATH`:
      `cmd /c "call C:\BuildTools\VC\Auxiliary\Build\vcvars64.bat >nul && powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1"`
    - Otherwise run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1`. Note that `scripts/verify-all.ps1` runs `cargo check --locked --target wasm32-unknown-unknown -p localpass-core` unconditionally.
-   - **Conditional Android Gradle verification**: `scripts/verify-all.ps1` does **not** invoke Gradle (it only checks pre-existing traces in `android\app\build\conformance-traces`). Whenever touching `android/`, `spec/*.json`, `spec/protocol.md`, or `formal/conformance/`, run `.\android\gradlew.bat -p android testDebugUnitTest compileDebugAndroidTestKotlin :app:licensee --no-daemon`, `node scripts/check-licenses.mjs --android-licenses android/app/build/reports/licensee/androidRelease/artifacts.json`, and `com.localpass.app.conformance.*` (when conformance vectors/specs change) if local Android SDK/JDK is available; otherwise explicitly record the local gap and verify CI Android jobs pass before merge.
+   - **Conditional Android / UniFFI pre-flight verification**: `scripts/verify-all.ps1` does **not** invoke Gradle (it only checks pre-existing traces in `android\app\build\conformance-traces`). When local Android SDK/JDK is available, run `.\android\gradlew.bat -p android testDebugUnitTest compileDebugAndroidTestKotlin :app:licensee --no-daemon`, `node scripts/check-licenses.mjs --android-licenses android/app/build/reports/licensee/androidRelease/artifacts.json`, and `com.localpass.app.conformance.*` (when conformance vectors/specs change). When local Android SDK/JDK is unavailable: (a) regenerate UniFFI Kotlin bindings locally and check generated `Exception` classes for `Throwable.message`/`cause` collisions and mutable-property smart-cast issues, (b) ensure variable-length CBOR byte strings (`> 4096` B) use `deserialize_byte_buf` (not `ciborium::de::Deserializer::deserialize_bytes`) with a `> 4096` B `cargo test` round-trip, and (c) explicitly record the local gap and verify CI Android jobs pass before merge.
    - Inspect `docs/verification/latest-report.md` and confirm every check is **PASS**.
 
 ## Stage 5: Independent `carbon` Implementation Review
@@ -91,7 +92,7 @@ Related skills in `localpass-dev`:
 ## Stage 6: Fix Findings & Local Re-verification
 
 1. Address all `BLOCKER` and `MAJOR` findings (and clean `MINOR` items) from `carbon`.
-2. Run `cargo fmt --all`, re-run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1` (with `cmd /c "... vcvars64.bat ..."` if needed), and re-run any applicable conditional Android Gradle or supply-chain checks.
+2. Run `cargo fmt --all`, run targeted tests during iterative fixes, then run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1` (with `cmd /c "... vcvars64.bat ..."` if needed) once fixes stabilize, plus any applicable conditional Android Gradle or supply-chain checks.
 3. Inspect `docs/verification/latest-report.md` to confirm **PASS**.
 
 ## Stage 7: `carbon` Re-review Loop
@@ -104,11 +105,11 @@ Related skills in `localpass-dev`:
 
 1. Check `git status -sb`. **Never** run `git add -A` or `git add .`. Stage explicit file paths belonging to Issue `#<N>` only (never stage unrelated local untracked files). Note that `docs/verification/latest-report.md` is tracked in git, overwritten by `scripts/verify-all.ps1`, and checked in `.github/PULL_REQUEST_TEMPLATE.md` — stage it intentionally after confirming it reflects the final PASS run. Inspect `git diff --cached --stat` and `git diff --cached` before committing.
 2. Commit with a conventional commit message referencing `(#<N>)` and push (`git push -u origin <branch>`).
-3. Create the PR targeting `main` following `.github/PULL_REQUEST_TEMPLATE.md` with `Closes #<N>` in the body (see [kanban-gh-commands.md](./references/kanban-gh-commands.md)).
+3. Create the PR targeting `main` following `.github/PULL_REQUEST_TEMPLATE.md` with `Closes #<N>` in the body. **Never** pass Markdown via PowerShell double-quoted here-strings (`@"..."@`) + `--body` (PowerShell interprets backticks as escapes); write UTF-8 (no BOM) to a file and pass `--body-file`, then verify with `gh pr view --json body` (see [kanban-gh-commands.md](./references/kanban-gh-commands.md)).
    - *Kanban Status during PR review*: Keep the card in **`In Progress`** on Project `#1` (since Project `#1` uses `Todo` / `In Progress` / `Done`; if an `In Review` option is added later, transition to it via `kanban.ps1`). GitHub automatically links the PR under `Linked pull requests`.
-4. Watch all CI checks until completion (`gh pr checks <PR_NUMBER> -R heishi1HUMANITY/local-pass --watch --interval 15`, retrying briefly if Actions hasn't registered workflows yet).
-   - If any CI job fails (e.g., newer Rust toolchain clippy lints in CI) and requires a commit after Stage 7, inspect `gh run view <run_id> -R heishi1HUMANITY/local-pass --log-failed`, fix locally, re-verify, push, and **return to Stage 7** for focused `carbon` re-review via `send_message` (or a fresh `carbon` instance if closed) before merging so the `APPROVE` invariant holds for the exact merged commit. **Never merge with failing CI.**
-5. Once all CI checks pass and `carbon` has approved the final commit, merge the PR (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge`).
+4. Wait ~10s after `git push` (so GitHub Actions registers runs) and watch all CI checks (`gh pr checks <PR_NUMBER> -R heishi1HUMANITY/local-pass --watch --interval 15`).
+   - If any CI job fails, inspect `gh run view <run_id> -R heishi1HUMANITY/local-pass --log-failed` and reproduce locally via unit tests before pushing diagnostic commits to the PR branch; once fixed, re-verify, push, and **return to Stage 7** for focused `carbon` re-review via `send_message` (or a fresh `carbon` instance if closed) before merging so the `APPROVE` invariant holds for the exact merged commit. **Never merge with failing CI.**
+5. Once all CI checks pass and `carbon` has approved the final commit, merge the PR (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge --delete-branch`).
 
 ## Stage 9: Sync `main`, Kanban `Done` & Final Report
 
