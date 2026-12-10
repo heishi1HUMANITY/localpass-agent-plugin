@@ -6,7 +6,7 @@ This skill **explicitly instructs** calling the `swarm` tool to run independent 
 
 1. **Discover and pin Gemini 4 Carbon**:
    - Call `swarm{action:"models", all:true}` before spawning the first reviewer.
-   - Select the exact **Gemini 4 Carbon** model string reported by `models` (if multiple thinking tiers are listed, prefer the highest tier such as `High`).
+   - Select the exact **Gemini 4 Carbon (High)** model string reported by `models` (`gemini-4-carbon-high`) and keep **High** pinned across Stage 3 design review, Stage 5 implementation audit, and Stage 7 re-review to preserve full security-audit rigor (never downgrade to Medium).
    - **Never silently downgrade**: If Gemini 4 Carbon is unavailable or out of quota, **stop and report to the user** (including any `quota_resets` info from `models`) and ask how to proceed rather than substituting a weaker model.
    - If the current surface/mode refuses `swarm` (for example, if Plan mode blocks `swarm`), hand off or inform the user instead of silently downgrading.
 2. **Keep the swarm minimal (reviewer-only)**:
@@ -48,6 +48,7 @@ Audit rigorously against:
 Be adversarial, holistic, concrete, and precise:
 - Prioritize identifying **security risks, regressions, invariant violations, and unintended cross-component side effects** across the repository, taking a broad architectural view rather than focusing only on narrow checklist items.
 - Verify every claim, file path, symbol, wire format, crypto/zeroize guarantee, CBOR/replay/origin edge case, WASM/UniFFI compatibility constraint, and guardrail rule directly in the repository.
+  - **Diff-First & Batched Read Discipline**: Start from the unified diff (`scratch/*.patch`) when provided; batch parallel `read_file` calls with narrow `StartLine`/`EndLine` slices only where surrounding context is needed, and avoid re-reading entire unchanged files or test files already shown in full in the diff.
 - Categorize findings strictly as:
   1. BLOCKER (must fix before proceeding)
   2. MAJOR (important design/security/compatibility risk)
@@ -63,7 +64,7 @@ Be adversarial, holistic, concrete, and precise:
 Append to the standard header:
 1. Selected issue (`#<N>`), priority/track, and why prerequisites/blockers are satisfied.
 2. Concrete module-by-module design, new dependencies (checked against `deny.toml` and `scripts/check-licenses.mjs`), and guardrail/doc/CI updates.
-3. Exact absolute paths to canonical specs and files to inspect.
+3. Exact absolute paths to directly affected files and the specific spec sections to inspect (omit peripheral files).
 4. Explicit ask to check:
    - Scope boundaries vs sibling issues
    - Crypto/zeroize/CBOR/replay/origin/CSPRNG/WASM/Android-compat edge cases
@@ -79,7 +80,7 @@ Append to the standard header:
 2. `git diff origin/main --stat` output.
 3. Exact list of all added (explicitly call out untracked new files since `git diff origin/main` excludes them), modified, and deleted **absolute file paths**.
 4. For complex diffs, key inline hunks or a scratch diff file path under `<Artifact Directory Path>/scratch/` readable via `read_file`.
-5. Exact absolute paths to `Cargo.lock`, `deny.toml`, `scripts/guardrails.mjs`, `docs/FEATURE_MAP.md`, changed `.github/workflows/*.yml` files, and `docs/verification/latest-report.md`, asking `carbon-impl` to audit broadly for security risks, regressions, invariant violations, and unintended side effects across the codebase.
+5. Exact absolute paths to `docs/FEATURE_MAP.md`, `docs/verification/latest-report.md`, and `scripts/guardrails.mjs` — plus `Cargo.lock`, `deny.toml`, or changed `.github/workflows/*.yml` files **only when dependencies or workflows changed** in `git diff origin/main --name-only` — asking `carbon-impl` to audit broadly for security risks, regressions, invariant violations, and unintended side effects across the codebase.
 
 ### C. Stage 7 — Focused Re-review (`post_message` to `@carbon-impl`)
 Post:
