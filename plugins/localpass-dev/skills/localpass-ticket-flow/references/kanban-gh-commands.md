@@ -19,16 +19,27 @@ Project `#1` (`LocalPass Roadmap & Security Kanban`, ID `PVT_kwHOAyiocM4Bu4KV`) 
 ```powershell
 $kanban = "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1"
 
+# Pick next READY ticket(s) for active Milestone ordered by Priority & Critical Path (+ P2 Wave suggestions)
+powershell -ExecutionPolicy Bypass -File $kanban -Action next
+powershell -ExecutionPolicy Bypass -File $kanban -Action next -AllPhases
+
+# Inspect full dependency DAG, critical path chains, and verify 0 cycles (add -Mermaid for flowchart output)
+powershell -ExecutionPolicy Bypass -File $kanban -Action graph
+
+# Manage native GitHub blocked_by dependencies (with automatic cycle prevention)
+powershell -ExecutionPolicy Bypass -File $kanban -Action depend -Issue 89 -BlockedBy 66,116,118
+powershell -ExecutionPolicy Bypass -File $kanban -Action undepend -Issue 89 -BlockedBy 118
+
 # Inspect board sorted by Priority (P0 > P1 > P2) & check for untracked open issues
 powershell -ExecutionPolicy Bypass -File $kanban -Action board
 
-# Move Issue #<ISSUE_NUM> to In Progress / Done / Todo
+# Move Issue #<ISSUE_NUM> to In Progress / Done / Todo (and optionally set Milestone)
 powershell -ExecutionPolicy Bypass -File $kanban -Action set -Issue <ISSUE_NUM> -Status "In Progress"
 powershell -ExecutionPolicy Bypass -File $kanban -Action set -Issue <ISSUE_NUM> -Status "Done"
 
-# Add a new issue and populate all Kanban single-select fields in one call
+# Add a new issue and populate Milestone + all Kanban single-select fields in one call
 powershell -ExecutionPolicy Bypass -File $kanban -Action add -Issue <ISSUE_NUM> `
-  -Status "Todo" -Priority "P1" -Track "Security Hotfix" -Area "Android"
+  -Status "Todo" -Priority "P1" -Track "Security Hotfix" -Area "Android" -Milestone 2
 ```
 
 ## 2. Auth & Fallback Check

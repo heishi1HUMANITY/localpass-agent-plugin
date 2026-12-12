@@ -83,13 +83,16 @@ Every issue body MUST include:
    Remove-Item $bodyFile -Force -ErrorAction SilentlyContinue
    Write-Host "Created: $issueUrl"
    ```
-2. Immediately add the new issue (`#<ISSUE_NUM>`) to Project `#1` and populate all 4 Kanban single-select fields (`Status`, `Priority`, `Track`, `Area`) using `kanban.ps1`:
+2. Immediately assign the appropriate **Milestone** (`Phase 1`..`Phase 4`), add the new issue (`#<ISSUE_NUM>`) to Project `#1` with all 4 Kanban single-select fields (`Status`, `Priority`, `Track`, `Area`), and wire any native GitHub `blocked_by` dependencies using `kanban.ps1`:
    ```powershell
    $kanban = "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1"
    powershell -ExecutionPolicy Bypass -File $kanban -Action add -Issue <ISSUE_NUM> `
      -Status "Todo" `
      -Priority "P1" `
      -Track "Security Hotfix" `
-     -Area "Android"
+     -Area "Android" `
+     -Milestone 2
+   # Wire native GitHub blocked_by prerequisites so `-Action next` and `-Action graph` compute the critical path accurately:
+   powershell -ExecutionPolicy Bypass -File $kanban -Action depend -Issue <ISSUE_NUM> -BlockedBy <PREREQ_1>,<PREREQ_2>
    ```
-3. Verify the card appears properly sorted via `kanban.ps1 -Action board` and report the Issue URL + Kanban placement to the user.
+3. Verify the card and DAG via `kanban.ps1 -Action next` and `kanban.ps1 -Action graph` (0 cycles) and report the Issue URL, Milestone, Kanban placement, and dependencies to the user.

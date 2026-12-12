@@ -14,7 +14,7 @@ description: >-
 This skill runs the end-to-end LocalPass issue-driven engineering loop in strict accordance with `AGENTS.md`, `docs/DEVELOPMENT_FLOW.md` (Inverted Pyramid), `docs/FEATURE_MAP.md`, and `spec/protocol.md`.
 
 Helper scripts & reference guides:
-- [kanban.ps1](./scripts/kanban.ps1) — Zero-dependency PowerShell helper for inspecting Project `#1` (`LocalPass Roadmap & Security Kanban`) and updating `Status` (`Todo` / `In Progress` / `Done`), `Priority`, `Track`, and `Area`.
+- [kanban.ps1](./scripts/kanban.ps1) — Zero-dependency PowerShell helper for critical-path ticket selection (`-Action next`), dependency DAG inspection (`-Action graph`), native GitHub `blocked_by` management (`-Action depend` / `undepend`), and Project `#1` (`LocalPass Roadmap & Security Kanban`) `Status` / `Priority` / `Track` / `Area` / `Milestone` updates.
 - [carbon-reviewer.md](./references/carbon-reviewer.md) — Gemini 4 Carbon-pinned `swarm` reviewer protocol, read-only guardrails, and review packet templates.
 - [kanban-gh-commands.md](./references/kanban-gh-commands.md) — Direct Windows PowerShell `gh.exe` (`-R heishi1HUMANITY/local-pass`) commands for PR creation, CI watching, merging, and Kanban fallback.
 
@@ -24,19 +24,21 @@ Related skills in `localpass-dev`:
 
 ---
 
-## Stage 1: Kanban Inspection & Ticket Selection
+## Stage 1: Critical-Path Selection & Delivery Mode
 
-1. Inspect the LocalPass GitHub Projects v2 Kanban board (Project `#1`) using [kanban.ps1](./scripts/kanban.ps1):
+1. Inspect the active Phase/Milestone `READY` queue and critical path using [kanban.ps1](./scripts/kanban.ps1) (`-Action next` queries native GitHub `blocked_by` dependencies and open PRs in one call):
    ```powershell
-   powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action board
+   powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action next
    ```
-   - Project `#1` currently defines three `Status` columns: **`Todo` -> `In Progress` -> `Done`** (always verify dynamic column options via `kanban.ps1` / `gh project field-list` rather than hardcoding non-existent columns like `In Review`).
-   - Also check `gh pr list -R heishi1HUMANITY/local-pass --state open` and `git log -n 10 --oneline` to verify recently merged prerequisites and avoid colliding with open PRs.
-   - If the target issue is not yet on Project `#1`, register it via `kanban.ps1 -Action add -Issue <N> -Status "Todo" ...`.
-2. Select the highest-priority unblocked ticket (`#<N>`, ordered `P0` > `P1` > `P2`, respecting track dependencies).
-   - Check local toolchain prerequisites first (e.g., `JAVA_HOME` / `ANDROID_HOME` when considering Android tickets) and select `#<N>` from `kanban.ps1 -Action board` + `gh issue view` **before** reading source files of candidate tickets.
-3. Read the full issue body (`gh issue view <N> -R heishi1HUMANITY/local-pass`).
-4. **Checkpoint (unless waived by the user)**: Report the selected ticket and why it is the top unblocked priority at Stage 1 when requested, and/or report the ticket plus the `carbon`-reviewed design proposal right after Stage 3 before starting Stage 4 code edits.
+   - Use `-Action graph` (or `-Action graph -Mermaid`) when inspecting full cross-phase dependency chains, and `-Action board` to verify Kanban Project `#1` columns (`Todo` -> `In Progress` -> `Done`) and catch untracked open issues.
+   - If the target issue is missing a Milestone or not yet on Project `#1`, register it via `kanban.ps1 -Action add -Issue <N> -Status "Todo" -Milestone <M> ...`.
+2. Select the top **`READY NOW`** ticket from `-Action next` (automatically ordered by active Milestone -> `Priority` `P0` > `P1` > `P2` -> longest critical-path length `CP` -> transitive downstream unlocks; never pick a `BLOCKED` issue unless the user explicitly overrides dependencies):
+   - **Checkpoint Gate**: If the top `READY` issue is a `[CHECKPOINT]` issue (e.g., real-device dogfooding & Phase Icebox re-triage), execute the dogfooding & re-triage checklist rather than skipping ahead to the next Phase.
+   - **Delivery Mode**:
+     - **Standard Mode (`P0` / `P1`, security hotfixes, formal/TLA+, or structural refactors)**: 1 Issue = 1 Branch (`<type>/issue-<N>-<short-slug>`) = 1 PR, running the full 9-stage flow (including independent `carbon-design` and `carbon-impl` reviews).
+     - **Wave Mode (cohesive `P2` issues in the same `Area`)**: When `-Action next` surfaces 2–4 `READY` `P2` issues under `SUGGESTED P2 WAVE BUNDLES` touching the same crate/runtime/docs module, you may bundle them into a single branch (`wave/p2-<area>-<slug>`), one unified `carbon` review pass, one `scripts/verify-all.ps1` run, and one PR with `Closes #A, Closes #B, ...` (moving all bundled cards to `In Progress` / `Done`).
+   - Check local toolchain prerequisites first (e.g., `JAVA_HOME` / `ANDROID_HOME` when considering Android tickets) and read the full issue body (`gh issue view <N> -R heishi1HUMANITY/local-pass`) **before** reading source files of candidate tickets.
+3. **Checkpoint (unless waived by the user)**: Report the selected ticket(s), delivery mode (`Standard` or `Wave`), and critical-path rationale at Stage 1 when requested, and/or report the `carbon`-reviewed design proposal right after Stage 3 before starting Stage 4 code edits.
 
 ## Stage 2: Spec-Aligned Design
 
@@ -122,8 +124,9 @@ Related skills in `localpass-dev`:
 
 1. Switch back to `main`, fast-forward (`git pull --ff-only origin main`), and delete the merged feature branch locally and remotely.
 2. Confirm PR state is `MERGED` and Issue `#<N>` state is `CLOSED`.
-3. Move the Kanban card to **`Done`**:
+3. Move the Kanban card(s) to **`Done`** (and run `kanban.ps1 -Action next` to confirm newly unblocked downstream issues):
    ```powershell
    powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action set -Issue <N> -Status "Done"
+   powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action next
    ```
-4. Report to the user: PR link, `carbon` final verdict, CI job summary, and Issue/Kanban status.
+4. Report to the user: PR link, `carbon` final verdict, CI job summary, Issue/Kanban status, and newly unblocked `READY` ticket(s).
