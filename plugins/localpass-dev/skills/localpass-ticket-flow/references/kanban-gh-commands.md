@@ -94,12 +94,21 @@ Remove-Item $bodyFile -Force -ErrorAction SilentlyContinue
 # Merge once all checks pass and carbon has approved the exact final commit:
 & $gh pr merge <PR_NUM> -R $repo --merge --delete-branch
 
-# Sync local main & delete merged branch safely:
+# Mandatory post-merge cleanup — ALWAYS remove linked worktrees first, then sync main and delete merged branches:
+git worktree list
+# For every linked worktree associated with the PR / swarm workers:
+git worktree remove "<WORKTREE_PATH>"
+git worktree prune
+
 git checkout main
 git pull --ff-only origin main
 git branch -d "<BRANCH>"
 if (git ls-remote --heads origin "<BRANCH>") { git push origin --delete "<BRANCH>" }
 git fetch --prune origin
+
+# Verify no stale worktrees or merged branches remain:
+git worktree list
+git branch -vv
 
 # Confirm PR & Issue state:
 & $gh pr view <PR_NUM> -R $repo --json state,mergedAt,url

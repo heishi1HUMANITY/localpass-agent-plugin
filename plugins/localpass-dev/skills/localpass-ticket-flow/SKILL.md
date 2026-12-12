@@ -120,9 +120,12 @@ Related skills in `localpass-dev`:
    - If any CI job fails, inspect `gh run view <run_id> -R heishi1HUMANITY/local-pass --log-failed` and reproduce locally via unit tests before pushing diagnostic commits to the PR branch; once fixed, re-verify, push, and **return to Stage 7** for focused `carbon` re-review via `post_message` to `@carbon-impl` (or spawn a fresh `carbon-impl-2` on Gemini 4 Carbon if `carbon-impl` was already killed) before merging so the `APPROVE` invariant holds for the exact merged commit. **Never merge with failing CI.**
 5. Once all CI checks pass and `carbon` has approved the final commit, retire any remaining reviewer worker (`swarm{action:"kill", name:"carbon-impl"}`) and merge the PR (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge --delete-branch`).
 
-## Stage 9: Sync `main`, Kanban `Done` & Final Report
+## Stage 9: Sync `main`, Mandatory Branch/Worktree Cleanup, Kanban `Done` & Final Report
 
-1. Switch back to `main`, fast-forward (`git pull --ff-only origin main`), and delete the merged feature branch locally and remotely.
+1. **Always delete merged branches and worktrees immediately after PR merge** (never leave merged feature/swarm branches or linked worktrees behind):
+   - First, remove any linked worktree created for the PR or swarm workers (`git worktree list`, `git worktree remove <worktree-path>`, `git worktree prune`) — worktrees MUST be removed before deleting their checked-out branches.
+   - Switch back to `main`, fast-forward (`git pull --ff-only origin main`), and delete the merged feature branch (and any remaining `swarm-*` branches) locally (`git branch -d <branch>`) and remotely (`if (git ls-remote --heads origin "<branch>") { git push origin --delete "<branch>" }`), followed by `git fetch --prune origin`.
+   - Verify cleanup with `git worktree list` (primary checkout only) and `git branch -vv` (no merged feature or `swarm-*` branches remaining).
 2. Confirm PR state is `MERGED` and Issue `#<N>` state is `CLOSED`.
 3. Move the Kanban card(s) to **`Done`** (and run `kanban.ps1 -Action next` to confirm newly unblocked downstream issues):
    ```powershell
