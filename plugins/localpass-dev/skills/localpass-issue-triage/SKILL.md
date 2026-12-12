@@ -1,26 +1,35 @@
 ---
 name: localpass-issue-triage
 description: >-
-  Creates, triages, splits, and organizes LocalPass GitHub Issues and GitHub
-  Projects v2 Kanban cards (Project #1). Enforces LocalPass title conventions,
-  priority/track/area labels, FEAT-01..09 and LP-* guardrail mapping, Promote
-  Downward acceptance criteria, and Kanban single-select field assignment. Use
-  when filing bugs, security findings, architecture tasks, or grooming the
-  LocalPass backlog.
+  Creates, triages, splits, and organizes LocalPass GitHub Issues, Milestones,
+  native blocked_by dependency graphs, and GitHub Projects v2 Kanban cards
+  (Project #1). Enforces LocalPass title conventions, priority/track/area
+  labels, Phase placement, FEAT-01..09 and LP-* guardrail mapping, Promote
+  Downward acceptance criteria, and bidirectional DAG wiring. Use when filing
+  bugs, security findings, architecture tasks, or grooming the LocalPass backlog.
 ---
 
 # LocalPass Issue Creation & Backlog Triage
 
 Use this skill whenever the user asks to create a GitHub Issue, turn review/audit findings into issues, split an oversized epic, or groom/triage the LocalPass Kanban backlog (`heishi1HUMANITY/local-pass`, Project `#1`: `LocalPass Roadmap & Security Kanban`).
 
-## 1. De-duplication & Spec Cross-Check (Before Creating)
+## 1. De-duplication, `origin/main` Check & DAG Inspection (Before Creating)
 
 1. Search open and recent closed issues so duplicates are never filed:
    ```powershell
    $gh = if (Get-Command gh -ErrorAction SilentlyContinue) { (Get-Command gh).Source } else { "C:\Program Files\GitHub CLI\gh.exe" }
-   & $gh issue list -R heishi1HUMANITY/local-pass --state all --limit 50 --json number,state,title,labels
+   & $gh issue list -R heishi1HUMANITY/local-pass --state all --limit 100 --json number,state,title,labels
    ```
-2. Map the problem or feature to:
+2. **Verify against `origin/main` (never a stale local checkout)**: run `git fetch origin` and check `git show origin/main:<path>` (and recent merged PRs) before filing so already-fixed findings are skipped and partially-fixed findings are scoped strictly to the residual gap.
+3. **Inspect the active Phase/Milestone & dependency DAG** before deciding where the new issue belongs:
+   ```powershell
+   $kanban = "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1"
+   powershell -ExecutionPolicy Bypass -File $kanban -Action graph
+   ```
+4. **Prevent micro-ticket sprawl**:
+   - If a finding is already covered by an existing open issue's scope/tasks, do not file a duplicate.
+   - Keep `P0`/`P1` issues atomic and crisp; for small `P2` (or audit `P3`) items touching the same feature/module, merge tightly coupled doc/code fixes or keep them cleanly scoped by primary `Area` so they can be bundled in `Wave Mode` during `localpass-ticket-flow`.
+5. Map the problem or feature to:
    - **`FEAT-01`..`FEAT-09`** in `docs/FEATURE_MAP.md`
    - **Protocol / Crypto sections** in `spec/protocol.md`
    - **Guardrail rules (`LP-*`)** in `scripts/guardrails.mjs` and **TLA+ invariants** in `formal/*.tla` (`.cfg`).
@@ -54,6 +63,13 @@ Examples:
   - `area:security` (or multi-platform tickets spanning 2+ runtimes) -> Kanban Area: `Cross-Cutting` (or primary runtime if single-platform)
 - Optional type label: `bug`, `enhancement`, `documentation`.
 
+### Phase (GitHub Milestone) Placement (Mandatory)
+Assign every open issue to one Milestone matching the current delivery phase so `kanban.ps1 -Action next` surfaces only the active phase and treats later phases as Icebox:
+- **Phase 1 (`Phase 1: QA & Harness Foundation`, typically `P0`)**: Verification gates, live runtime TLA+ observers, structural splits required before instrumentation, dependency-graph guardrails, mutation pilots, and spec/TCB SHA-256 locking.
+- **Phase 2 (`Phase 2: Core Product & Security Fixes`, typically `P1`)**: Critical data-loss, security, and lifecycle fixes built on Phase 1, ending with the real-device dogfooding & Phase 3 re-triage `[Checkpoint]` gate issue.
+- **Phase 3 (`Phase 3: P2 Waves & Compatibility Lock`, typically `P2`)**: Defense-in-depth, spec/doc alignment, Wave-eligible same-area P2 improvements (blocked by the active Phase 2 Checkpoint), and format backward-compatibility locks.
+- **Phase 4 (`Phase 4: Release & Distribution`, typically `P2`)**: Release gates, SLSA/signing, native installers, Gradle verification metadata, SemVer release automation, and landing site.
+
 ## 3. Issue Body Structure (English Only)
 
 Write all LocalPass GitHub Issues in **English** to stay consistent with repository documentation (`LP-DOC-002`) and existing issues (`#54`–`#78`). Pick the matching template from [issue-templates.md](./references/issue-templates.md):
@@ -83,7 +99,7 @@ Every issue body MUST include:
    Remove-Item $bodyFile -Force -ErrorAction SilentlyContinue
    Write-Host "Created: $issueUrl"
    ```
-2. Immediately assign the appropriate **Milestone** (`Phase 1`..`Phase 4`), add the new issue (`#<ISSUE_NUM>`) to Project `#1` with all 4 Kanban single-select fields (`Status`, `Priority`, `Track`, `Area`), and wire any native GitHub `blocked_by` dependencies using `kanban.ps1`:
+2. Immediately assign the appropriate **Milestone** (`Phase 1`..`Phase 4`), add the new issue (`#<ISSUE_NUM>`) to Project `#1` with all 4 Kanban single-select fields (`Status`, `Priority`, `Track`, `Area`), and wire **bidirectional** native GitHub `blocked_by` dependencies using `kanban.ps1`:
    ```powershell
    $kanban = "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1"
    powershell -ExecutionPolicy Bypass -File $kanban -Action add -Issue <ISSUE_NUM> `
@@ -92,7 +108,11 @@ Every issue body MUST include:
      -Track "Security Hotfix" `
      -Area "Android" `
      -Milestone 2
-   # Wire native GitHub blocked_by prerequisites so `-Action next` and `-Action graph` compute the critical path accurately:
+   # (a) Upstream prerequisites: what must finish BEFORE #<ISSUE_NUM> can start
+   #     (e.g., Phase 3 P2 issues should be blocked by the active Phase 2 Checkpoint issue)
    powershell -ExecutionPolicy Bypass -File $kanban -Action depend -Issue <ISSUE_NUM> -BlockedBy <PREREQ_1>,<PREREQ_2>
+   # (b) Downstream gates: check if #<ISSUE_NUM> must finish BEFORE an existing gate
+   #     (e.g., Phase 1 TCB lock, Phase 2 Checkpoint, Vault compat lock, or Release gate)
+   powershell -ExecutionPolicy Bypass -File $kanban -Action depend -Issue <GATE_ISSUE> -BlockedBy <ISSUE_NUM>
    ```
-3. Verify the card and DAG via `kanban.ps1 -Action next` and `kanban.ps1 -Action graph` (0 cycles) and report the Issue URL, Milestone, Kanban placement, and dependencies to the user.
+3. Verify the card, Milestone, and DAG via `kanban.ps1 -Action next` and `kanban.ps1 -Action graph` (0 cycles) and report the Issue URL, Milestone, Kanban placement, and upstream/downstream dependencies to the user.
