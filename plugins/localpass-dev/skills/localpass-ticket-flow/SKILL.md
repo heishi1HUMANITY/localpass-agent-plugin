@@ -2,134 +2,154 @@
 name: localpass-ticket-flow
 description: >-
   Executes the end-to-end LocalPass issue-driven delivery workflow: GitHub
-  Projects v2 Kanban ticket selection (Todo / In Progress / Done), spec-aligned
-  design, independent carbon design review, branch implementation, unified
-  verification gate, independent carbon implementation review, fix and re-review
-  loop, PR creation, CI watch, merge, and Kanban status transitions. Use when
-  asked to pick, design, implement, review, or deliver a LocalPass GitHub issue.
+  Projects v2 Kanban ticket selection (Todo / In Progress / Done), risk-tiered
+  delivery modes (Fast-Track, Standard, Protocol/Boundary, Wave), spec-aligned
+  design, scoped verification gate (-Profile affected / full), focused Gemini 4
+  Carbon implementation review, PR creation, CI watch, merge, and cleanup. Use
+  when asked to pick, design, implement, review, or deliver a LocalPass issue.
 ---
 
 # LocalPass Ticket Delivery Flow
 
-This skill runs the end-to-end LocalPass issue-driven engineering loop in strict accordance with `AGENTS.md`, `docs/DEVELOPMENT_FLOW.md` (Inverted Pyramid), `docs/FEATURE_MAP.md`, and `spec/protocol.md`.
+This skill runs the end-to-end LocalPass issue-driven engineering loop in strict accordance with `AGENTS.md`, `docs/DEVELOPMENT_FLOW.md` (Inverted Pyramid), `docs/FEATURE_MAP.md`, and `spec/protocol.md` while minimizing redundant context reads, unnecessary review round-trips, and unaffected verification runs.
 
 Helper scripts & reference guides:
 - [kanban.ps1](./scripts/kanban.ps1) — Zero-dependency PowerShell helper for critical-path ticket selection (`-Action next`), dependency DAG inspection (`-Action graph`), native GitHub `blocked_by` management (`-Action depend` / `undepend`), and Project `#1` (`LocalPass Roadmap & Security Kanban`) `Status` / `Priority` / `Track` / `Area` / `Milestone` updates.
-- [carbon-reviewer.md](./references/carbon-reviewer.md) — Gemini 4 Carbon-pinned `swarm` reviewer protocol, read-only guardrails, and review packet templates.
+- [carbon-reviewer.md](./references/carbon-reviewer.md) — Gemini 4 Carbon-pinned `swarm` reviewer protocol, diff-first read discipline, calibrated severity definitions, and review packet templates.
 - [kanban-gh-commands.md](./references/kanban-gh-commands.md) — Direct Windows PowerShell `gh.exe` (`-R heishi1HUMANITY/local-pass`) commands for PR creation, CI watching, merging, and Kanban fallback.
 
 Related skills in `localpass-dev`:
-- Need to file, split, or re-triage an issue before implementing? Load `localpass-issue-triage`.
-- Touching `scripts/guardrails.mjs`, `formal/*.tla`, or `formal/conformance/`? Load `localpass-formal-guardrails`.
+- Need to file, split an oversized epic, or re-triage an issue before implementing? Load `localpass-issue-triage`.
+- Touching `scripts/guardrails/` (`scripts/guardrails.mjs`), `formal/*.tla`, or `formal/conformance/`? Load `localpass-formal-guardrails`.
 
 ---
 
-## Stage 1: Critical-Path Selection & Delivery Mode
+## Stage 1: Critical-Path Selection & Risk-Tiered Delivery Mode
 
-1. Inspect the active Phase/Milestone `READY` queue and critical path using [kanban.ps1](./scripts/kanban.ps1) (`-Action next` queries native GitHub `blocked_by` dependencies and open PRs in one call):
+1. Inspect the active Phase/Milestone `READY` queue and critical path using [kanban.ps1](./scripts/kanban.ps1) (`-Action next` queries native GitHub `blocked_by` dependencies and suggests cohesive Wave bundles in one call):
    ```powershell
    powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action next
    ```
-   - Use `-Action graph` (or `-Action graph -Mermaid`) when inspecting full cross-phase dependency chains, and `-Action board` to verify Kanban Project `#1` columns (`Todo` -> `In Progress` -> `Done`) and catch untracked open issues.
+   - Use `-Action graph` (or `-Action graph -Mermaid`) when inspecting cross-phase dependency chains, and `-Action board` to verify Kanban Project `#1` columns (`Todo` -> `In Progress` -> `Done`).
    - If the target issue is missing a Milestone or not yet on Project `#1`, register it via `kanban.ps1 -Action add -Issue <N> -Status "Todo" -Milestone <M> ...`.
-2. Select the top **`READY NOW`** ticket from `-Action next` (automatically ordered by active Milestone -> `Priority` `P0` > `P1` > `P2` -> longest critical-path length `CP` -> transitive downstream unlocks; never pick a `BLOCKED` issue unless the user explicitly overrides dependencies):
-   - **Checkpoint Gate**: If the top `READY` issue is a `[CHECKPOINT]` issue (e.g., real-device dogfooding & Phase Icebox re-triage), execute the dogfooding & re-triage checklist rather than skipping ahead to the next Phase.
-   - **Delivery Mode**:
-     - **Standard Mode (`P0` / `P1`, security hotfixes, formal/TLA+, or structural refactors)**: 1 Issue = 1 Branch (`<type>/issue-<N>-<short-slug>`) = 1 PR, running the full 9-stage flow (including independent `carbon-design` and `carbon-impl` reviews).
-     - **Wave Mode (cohesive `P2` issues in the same `Area`)**: When `-Action next` surfaces 2–4 `READY` `P2` issues under `SUGGESTED P2 WAVE BUNDLES` touching the same crate/runtime/docs module, you may bundle them into a single branch (`wave/p2-<area>-<slug>`), one unified `carbon` review pass, one `scripts/verify-all.ps1` run, and one PR with `Closes #A, Closes #B, ...` (moving all bundled cards to `In Progress` / `Done`).
-   - Check local toolchain prerequisites first (e.g., `JAVA_HOME` / `ANDROID_HOME` when considering Android tickets) and read the full issue body (`gh issue view <N> -R heishi1HUMANITY/local-pass`) **before** reading source files of candidate tickets.
-3. **Checkpoint (unless waived by the user)**: Report the selected ticket(s), delivery mode (`Standard` or `Wave`), and critical-path rationale at Stage 1 when requested, and/or report the `carbon`-reviewed design proposal right after Stage 3 before starting Stage 4 code edits.
+2. Select the top **`READY NOW`** ticket from `-Action next` (ordered by active Milestone -> `Priority` `P0` > `P1` > `P2` -> longest critical-path length `CP` -> transitive downstream unlocks; never pick a `BLOCKED` issue unless the user explicitly overrides dependencies):
+   - **Checkpoint Gate**: If the top `READY` issue is a `[CHECKPOINT]` issue (e.g., real-device dogfooding & Phase Icebox re-triage), execute the dogfooding & re-triage checklist rather than skipping ahead.
+   - **Oversized Epic Check**: If the selected issue bundles 3+ independent subsystems (e.g., multi-runtime instrumentation + new TLA+ model adapters + CI runner rewrites spanning >15 files), propose splitting it first via `localpass-issue-triage` unless the user asks to deliver it monolithically.
+   - **Choose the Delivery Mode by change risk** (avoiding redundant adversarial design reviews and unaffected verification runs):
 
-## Stage 2: Spec-Aligned Design
+     | Mode | When to Use | Stage 3 (`carbon-design`) | Local Verification Gate | Stage 5 (`carbon-impl`) |
+     | :--- | :--- | :---: | :--- | :--- |
+     | **Fast-Track** | Dependency/lockfile bumps, CI Action SHA updates, docs/comments only, or `<= 50` lines with zero wire/crypto/boundary/TLA+ invariant change | **Skip** | Fast targeted checks + supply-chain audit (`cargo deny`, `npm audit`, `check-licenses.mjs`, `guardrails.mjs`) | **Skip** (enforced by deterministic checks + CI) |
+     | **Standard** *(default)* | Normal `P0` / `P1` / `P2` bug fixes, security hotfixes with clear spec invariants, feature work, guardrail rules, or refactors | **Skip** *(design in coordinator, go straight to Stage 4)* | Fast inner loop -> `scripts/verify-all.ps1 -Profile affected` | **Mandatory single-pass diff audit** on Gemini 4 Carbon |
+     | **Protocol / Boundary** | New wire/CBOR messages or fields, crypto primitive/key-hierarchy changes, trust-boundary changes, or new/modified `formal/*.tla` safety invariants (or user-requested design review) | **Run** (`gemini-4-carbon-high`) | Fast inner loop -> `scripts/verify-all.ps1 -Profile full` | **Mandatory diff + spec audit** on Gemini 4 Carbon |
+     | **Wave** | 2–4 `READY` `P1` or `P2` issues in the same `Area` (from `SUGGESTED WAVE BUNDLES`), or a Dependabot batch | **Skip** (unless Protocol/Boundary) | One unified `-Profile affected` (or Fast-Track for pure dep batch) | One unified `carbon-impl` pass (skipped for pure dep batch) |
 
-1. Read the canonical documents for the ticket's area:
-   - Batch independent `read_file` calls in parallel in a single turn, and use targeted `Select-String` / `rg -n` searches + narrow `StartLine`/`EndLine` slices (<=150 lines) instead of full-file reads of large files (e.g., `scripts/guardrails.mjs`, `extension/src/popup/popup.ts`, `crates/pc-helper/tests/integration_tests.rs`).
-   - `spec/protocol.md`
-   - `docs/FEATURE_MAP.md`
-   - `docs/DEVELOPMENT_FLOW.md`
-   - `AGENTS.md`
-   - `deny.toml`, `scripts/check-licenses.mjs`, and `scripts/guardrails.mjs`
-2. Sync with `origin/main` (`git fetch origin`), inspect all `.github/workflows/*.yml` files (including `ci.yml` and `distribution.yml`) when build/toolchain/dependency steps change, and inspect recent merged PRs so lockfiles (`Cargo.lock`, `extension/package-lock.json`), CI SHA pins (`LP-CI-001`), and `publish = false` rules are respected.
-3. Produce a concrete design covering:
-   - Target `FEAT-xx` ID(s) from `docs/FEATURE_MAP.md` (mapped directly to `.github/PULL_REQUEST_TEMPLATE.md`)
-   - Crate/context boundaries (`LP-ARCH-001` / `LP-ARCH-002`)
-   - Protocol/crypto/zeroize/origin/replay/CSPRNG invariants (`LP-SEC-001..005`, `LP-SPEC-001`)
-   - Cross-language test vectors (`spec/*.json`), TLA+/conformance sync (`LP-DOC-001/002`), and **Promote Downward** opportunities (enforcing bug classes via types, `scripts/guardrails.mjs`, property tests, or `formal/*.tla`)
-   - Exact verification plan.
+   - Check local toolchain prerequisites (`JAVA_HOME` / `ANDROID_HOME` when considering Android tickets) and read the full issue body (`gh issue view <N> -R heishi1HUMANITY/local-pass`) **before** reading source files.
+3. **Checkpoint (unless waived by the user)**: Report the selected ticket(s) and chosen Delivery Mode at Stage 1 when requested (or after Stage 3 only when running **Protocol / Boundary Mode**).
 
-## Stage 3: Independent `carbon` Design Review
+## Stage 2: Targeted Spec-Aligned Design (Low-Context Read Discipline)
 
-1. **Explicitly use the `swarm` tool** as specified in [carbon-reviewer.md](./references/carbon-reviewer.md) so the reviewer runs on **Gemini 4 Carbon** (never `invoke_subagent(..., Model: "inherit")`, which silently inherits lightweight executor models in Orchestrator mode).
-2. Resolve the exact Gemini 4 Carbon model identifier via `swarm{action:"models", all:true}` (stop and ask the user if unavailable or out of quota — never silently downgrade), set `swarm{action:"title", title:"Issue #<N> carbon review"}`, and spawn worker `carbon-design` (`workspace: "inherit"`, no `fork`, no `narrator`/`monitor`) with the read-only reviewer brief and design review packet. End the turn and await `@coordinator [done]` on the board.
-3. Resolve every `BLOCKER` and `MAJOR` (and applicable `MINOR`) finding in the design before editing code. If `carbon-design` returns `REJECT` or raises `BLOCKER` design findings requiring an architectural pivot, revise the design and post `@carbon-design ...` via `post_message` until approved before entering Stage 4.
-4. Once design review is approved, retire the design reviewer with `swarm{action:"kill", name:"carbon-design"}` and verify `git status -sb` is clean.
+1. Read **only** the canonical slices relevant to the ticket's `FEAT-xx` and `Area` (never load whole monolithic files blindly):
+   - Batch independent `read_file` / search calls in parallel in a single turn.
+   - `AGENTS.md` (short) and `docs/DEVELOPMENT_FLOW.md` (only when verification/pyramid rules are touched).
+   - `docs/FEATURE_MAP.md`: Read the top summary index (`StartLine=1, EndLine=30`) first, then slice **only** the target `## FEAT-0X` section (~25–35 lines) rather than loading all 9 features.
+   - `spec/protocol.md`: Search (`rg -n` / `Select-String`) and slice only the relevant protocol/crypto/save section (`<= 120` lines).
+   - `scripts/guardrails/`: When checking or adding `LP-*` rules, read **only** the matching domain module under `scripts/guardrails/` (`arch.mjs`, `android.mjs`, `security-slop.mjs`, or `spec-docs-ci.mjs`) and its matching domain test file (`scripts/guardrails/<domain>.test.mjs`) rather than loading every guardrail module.
+   - Inspect `deny.toml`, `scripts/check-licenses.mjs`, and `.github/workflows/*.yml` **only** when dependencies, build scripts, or CI workflows are touched.
+2. Sync with `origin/main` (`git fetch origin`) so lockfiles (`Cargo.lock`, `extension/package-lock.json`), CI SHA pins (`LP-CI-001`), and recent changes are respected.
+3. Formulate a concise design covering:
+   - Target `FEAT-xx` ID(s), crate/context boundaries (`LP-ARCH-001/002`), and security/crypto/zeroize/origin/replay/CSPRNG invariants (`LP-SEC-001..005`, `LP-SPEC-001`).
+   - **Promote Downward** target (types, `scripts/guardrails/*.mjs` + unit test, property test, or `formal/*.tla` + conformance trace).
+   - Scoped verification commands to run.
 
-## Stage 4: Branch, Kanban `In Progress` & Implementation
+## Stage 3: Conditional `carbon` Design Review (**Protocol / Boundary Mode Only**)
 
-1. Run `git status -sb` first so uncommitted or untracked local files (e.g., `.codex-attachments/`, local design mockups, or `docs/reviews/`) are never carried over, overwritten, or staged accidentally. Create a clean branch directly from `origin/main`:
-   `<type>/issue-<N>-<short-slug>` (e.g., `feat/issue-56-android-uniffi-core`, `fix/issue-60-unpair-cancel-zeroize`).
-2. Move the Kanban card to **`In Progress`**:
+*Skip Stage 3 completely in **Fast-Track**, **Standard**, and non-protocol **Wave** modes — proceed directly from Stage 2 to Stage 4.*
+
+1. When in **Protocol / Boundary Mode** (or when explicitly requested by the user), use the `swarm` tool as specified in [carbon-reviewer.md](./references/carbon-reviewer.md) pinned to **Gemini 4 Carbon (`gemini-4-carbon-high`)**.
+2. Call `swarm{action:"models", all:true}` (stop and ask the user if unavailable or out of quota — never silently downgrade), set `swarm{action:"title", title:"Issue #<N> carbon review"}`, and spawn `carbon-design` (`workspace: "inherit"`, no `fork`) with the concise design review packet and exact narrow file/spec line ranges. End the turn and await `@coordinator [done]`.
+3. Resolve any `BLOCKER` or `MAJOR` design flaws (revising via `post_message` to `@carbon-design` only if `REJECT` or architectural `BLOCKER`s were raised), then retire `carbon-design` via `swarm{action:"kill", name:"carbon-design"}` and verify `git status -sb` is clean.
+
+## Stage 4: Branch, Kanban `In Progress`, Implementation & Scoped Verification
+
+1. Run `git status -sb` first so untracked local files are never carried over. Create a clean branch from `origin/main`:
+   - Single issue: `<type>/issue-<N>-<short-slug>` (e.g., `fix/issue-100-popup-field-token`)
+   - Wave bundle: `wave/<prio>-<area>-<short-slug>` (e.g., `wave/p2-extension-save-receipts`)
+2. Move the Kanban card(s) to **`In Progress`**:
    ```powershell
    powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action set -Issue <N> -Status "In Progress"
    ```
    *(If work is later aborted or blocked, move Status back to `Todo`.)*
 3. Implement minimal, boundary-respecting changes following `AGENTS.md` hard rules (zero `todo!()`, `dbg!()`, `std::thread::sleep`, raw timers outside `extension/src/shared/timers.ts`, non-main `println!`, clipboard/storage APIs, or excuse comments).
-4. Supply-chain & dependency checks when adding/updating dependencies:
-   - **Rust**: Verify `deny.toml` allowlists (e.g., `MIT`, `Apache-2.0`, `BSD-3-Clause`, `Unicode-3.0`, `Zlib`, plus scoped `MPL-2.0` exceptions for `uniffi*`), advisories (`yanked = "deny"`), bans (`wildcards = "deny"`), and sources (`crates.io` only, no git deps); note that `deny.toml` sets `[graph] all-features = true`, so optional-feature dependencies (`ts-export`, `bindgen-cli`) are also audited. Run `cargo deny --locked check` (if installed) and keep `Cargo.lock` updated for `--locked`.
-   - **Extension / Android**: Run `npm audit --audit-level=moderate` (in `extension/`) and `node scripts/check-licenses.mjs` (plus `--android-licenses` after `:app:licensee` when touching Android dependencies).
-5. Run targeted checks first, then the unified verification gate:
-   - **Windows PowerShell 5.1 & command batching**: Always invoke `npm.cmd` (never `npm`, which is blocked by `npm.ps1` execution policy), run Cargo inside `cmd /c "call C:\BuildTools\VC\Auxiliary\Build\vcvars64.bat >nul 2>&1 & set PATH=%USERPROFILE%\.cargo\bin;%PATH% & ..."` whenever `cargo`/`link.exe` is not on `PATH`, and batch independent verification or git commands into a single shell call instead of sequential one-off turns.
-   - **Fast inner loop (mandatory before `verify-all.ps1`)**: Run only affected layer checks (`node scripts/guardrails.mjs`, `node --test scripts/guardrails.test.mjs`, `cargo clippy --locked -p <crate> --all-targets -- -D warnings`, feature-gated checks such as `-p localpass-pc-helper --features ts-export` / `-p localpass-wasm --features bindgen-cli`, `cargo test --locked -p <crate>`, and for `extension/` run `node scripts/build-extension-wasm.mjs` before `npm.cmd run typecheck && npm.cmd run build && npm.cmd test` since `extension/.wasm-pkg/` is gitignored) instead of re-running all 14 TLA+ models on every small edit. **Never** launch `scripts/verify-all.ps1` until every affected fast inner-loop check exits `0`. When Native Messaging DTOs change, regenerate types via `cargo run --locked -p localpass-pc-helper --features ts-export --bin export-ts-types`.
-   - **Full gate timing**: When `formal/`, `spec/`, and `scripts/verify-all.ps1` are untouched, run affected fast inner-loop checks + `cargo fmt --all -- --check` + `cargo clippy --locked --workspace --all-targets -- -D warnings` before Stage 5 `carbon-impl`, and run the full 14-model TLC `scripts/verify-all.ps1` **once** after Stage 6 fixes (before Stage 7 re-review / Stage 8 push). Whenever `formal/`, `spec/`, or `scripts/verify-all.ps1` changes, run `scripts/verify-all.ps1` before Stage 5 as well. On Windows PowerShell 5.1, initialize MSVC `vcvars64.bat` in `cmd /c` if `link.exe` is not on `PATH`:
-     `cmd /c "call C:\BuildTools\VC\Auxiliary\Build\vcvars64.bat >nul && powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1"`
-   - Otherwise run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1`. Note that `scripts/verify-all.ps1` runs `cargo check --locked --target wasm32-unknown-unknown -p localpass-core -p localpass-wasm`, feature-gated Clippy/`ts-export` drift checks, and `node scripts/build-extension-wasm.mjs` unconditionally.
-   - **WASM / `ts-rs` pre-flight**: On `wasm32`, never call panicking RNG (`OsRng.fill_bytes`) or panic on invalid inputs — use `OsRng.try_fill_bytes` + `Result` so WebCrypto failures return structured errors instead of trapping/poisoning the WASM instance and skipping `Zeroizing::drop`. Keep `crates/extension-wasm` submodules under workspace `unsafe_code = "deny"`, placing narrow `#[allow(unsafe_code)]` only on the `#[wasm_bindgen]` bridge in `lib.rs`, and keep generated `extension/src/shared/generated/native-protocol.ts` free of `bigint`.
-   - **Workflow YAML duplicate-key check**: Whenever modifying `.github/workflows/*.yml`, inspect `git diff .github/workflows/` to verify there are no duplicate mapping keys (e.g., duplicate `with:` keys when editing repeated `dtolnay/rust-toolchain` steps), because `LP-CI-001` regex checks do not catch duplicate YAML keys rejected by GitHub Actions.
-   - **Conditional Android / UniFFI pre-flight verification**: `scripts/verify-all.ps1` does **not** invoke Gradle (it only checks pre-existing traces in `android\app\build\conformance-traces`). When local Android SDK/JDK is available, run `.\android\gradlew.bat -p android testDebugUnitTest compileDebugAndroidTestKotlin :app:licensee --no-daemon`, `node scripts/check-licenses.mjs --android-licenses android/app/build/reports/licensee/androidRelease/artifacts.json`, and `com.localpass.app.conformance.*` (when conformance vectors/specs change). When local Android SDK/JDK is unavailable: (a) regenerate UniFFI Kotlin bindings locally and check generated `Exception` classes for `Throwable.message`/`cause` collisions and mutable-property smart-cast issues, (b) ensure variable-length CBOR byte strings (`> 4096` B) use `deserialize_byte_buf` (not `ciborium::de::Deserializer::deserialize_bytes`) with a `> 4096` B `cargo test` round-trip, and (c) explicitly record the local gap and verify CI Android jobs pass before merge.
-   - Inspect `docs/verification/latest-report.md` and confirm every check is **PASS**.
+   - **WASM / `ts-rs` invariants**: On `wasm32`, use `OsRng.try_fill_bytes` + `Result` (never panicking RNG/unwrap). Keep `crates/extension-wasm` submodules under `unsafe_code = "deny"` (narrow `#[allow(unsafe_code)]` only on the `#[wasm_bindgen]` bridge in `lib.rs`), and regenerate `native-protocol.ts` via `cargo run --locked -p localpass-pc-helper --features ts-export --bin export-ts-types` (free of `bigint`) whenever Native Messaging DTOs change.
+   - **Workflow YAML check**: When modifying `.github/workflows/*.yml`, inspect `git diff .github/workflows/` to ensure zero duplicate YAML mapping keys and 40-char SHA pins (`LP-CI-001`).
+4. Supply-chain checks (**only when adding/updating dependencies**):
+   - **Rust**: Check `deny.toml` allowlists (`[graph] all-features = true`), keep `Cargo.lock` synced, and run `cargo deny --locked check` (if installed).
+   - **Extension**: Run `npm.cmd audit --audit-level=moderate` (in `extension/`) and `node scripts/check-licenses.mjs`.
+   - **Android**: Run `.\android\gradlew.bat -p android :app:licensee` and `node scripts/check-licenses.mjs --android-licenses android/app/build/reports/licensee/androidDebug/artifacts.json` + `androidRelease/artifacts.json`.
+5. Run targeted fast checks first, then the **scoped** verification gate:
+   - **Windows PowerShell 5.1 & batching**: Invoke `npm.cmd` (never `npm`), wrap Cargo with `cmd /c "call C:\BuildTools\VC\Auxiliary\Build\vcvars64.bat >nul 2>&1 & set PATH=%USERPROFILE%\.cargo\bin;%PATH% & ..."` only if `cargo`/`link.exe` is missing from `PATH`, and batch independent commands in one shell call.
+   - **Step A — Fast inner loop (during edits)**: Run only the directly touched unit test / linter:
+     - Guardrails: `node scripts/guardrails.mjs` and `node --test scripts/guardrails/<domain>.test.mjs` (< 2s)
+     - Rust crate: `cargo clippy --locked -p <crate> --all-targets -- -D warnings` and `cargo test --locked -p <crate>`
+     - Extension: `node scripts/build-extension-wasm.mjs` (if `.wasm-pkg` is absent or Rust WASM changed), then `npm.cmd run typecheck && npm.cmd run build && npm.cmd test` in `extension/`
+     - Android: `.\android\gradlew.bat -p android testDebugUnitTest --tests "com.localpass.app.<TargetTest>"` (allowing Gradle Daemon locally)
+     - Single TLA+ model: run TLC on `<Model>.tla` only (see `localpass-formal-guardrails`).
+   - **Step B — Pre-review verification gate (run only what is needed)**:
+     - **Fast-Track Mode**: Step A checks + supply-chain checks above are sufficient; skip `scripts/verify-all.ps1` and proceed directly to Stage 8!
+     - **Standard / Wave Mode**: Once Step A passes, run the **affected-only** gate (concise summary output, skipping unaffected Android/TLA+/Rust/Extension layers automatically):
+       ```powershell
+       powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1 -Profile affected
+       ```
+       *(If local Android SDK/JDK is unavailable on an Android-affecting change, pass `-Profile no-android`, check UniFFI Kotlin bindings / `> 4096` B CBOR `deserialize_byte_buf` tests locally, and verify CI `android-unit-tests` + `formal-conformance` before merging.)*
+     - **Protocol / Boundary Mode** (or changes to `scripts/verify-all*.ps1` / `scripts/generate-qa-report.mjs` / cross-cutting `formal/` + multi-runtime adapters): Run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1 -Profile full`. Note that `-Profile full` **already** builds `localpass-core-ffi`, executes Gradle `testDebugUnitTest` (emitting fresh Android traces), runs all 14 TLA+ models + generation matrix in parallel, and runs `validate-android-traces.mjs` — **never** run a duplicate standalone `gradlew.bat testDebugUnitTest --no-daemon` on top of `-Profile full`!
 
-## Stage 5: Independent `carbon` Implementation Review
+## Stage 5: Focused `carbon` Implementation Review (**Standard / Protocol / Wave Modes**)
 
-1. Launch a **fresh** `swarm` worker named `carbon-impl` pinned to **Gemini 4 Carbon** (`workspace: "inherit"`, **without** `fork`) using [carbon-reviewer.md](./references/carbon-reviewer.md) so implementation auditing is independent of both the coordinator and `carbon-design` contexts. Verify via `swarm{action:"status"}` that `carbon-impl` runs on Gemini 4 Carbon.
-2. Supply the full audit packet from [carbon-reviewer.md](./references/carbon-reviewer.md) directly in the `brief` (so `carbon-impl` inspects exact scope without guessing paths):
-   - `git diff origin/main --stat` output
-   - Exact list of all added (including untracked new files), modified, and deleted **absolute file paths**
-   - For complex diffs, key inline hunks or a scratch diff file path under `<Artifact Directory Path>/scratch/` readable via `read_file`
-   - Exact absolute paths to `Cargo.lock`, `deny.toml`, `scripts/guardrails.mjs`, `docs/FEATURE_MAP.md`, `.github/workflows/ci.yml`, and `docs/verification/latest-report.md`.
+*Skip Stage 5 in **Fast-Track Mode** (proceed directly to Stage 8).*
+
+1. Write the unified diff against `origin/main` to `<Artifact Directory Path>/scratch/issue-<N>.patch` (`git diff origin/main` + explicit contents/paths of any untracked new files) so the reviewer can read a single patch file instead of re-reading entire repository files.
+2. Launch a fresh `swarm` worker named `carbon-impl` pinned to **Gemini 4 Carbon (`gemini-4-carbon-high`)** (`workspace: "inherit"`, no `fork`) following [carbon-reviewer.md](./references/carbon-reviewer.md):
+   - Pass the scratch patch file path, `git diff origin/main --stat`, exact added/modified/deleted absolute file paths, target `FEAT-xx` section reference, and local verification summary.
+   - Verify via `swarm{action:"status"}` that `carbon-impl` runs on Gemini 4 Carbon.
 3. Read `carbon-impl`'s verdict from the board (`read_board`) and confirm via `git status -sb` that the read-only reviewer made zero edits to the working tree.
+4. **Fast Exit**: If `carbon-impl` returns **`APPROVE`** (or `APPROVE WITH CHANGES` with **0 `BLOCKER` and 0 `MAJOR` findings**), skip Stages 6–7 and proceed directly to Stage 8 (only apply trivial, zero-risk `MINOR` cleanups if worthwhile; otherwise leave out-of-scope suggestions out).
 
-## Stage 6: Fix Findings & Local Re-verification
+## Stage 6: Fix `BLOCKER` / `MAJOR` Findings & Scoped Re-verification
 
-1. Address all `BLOCKER` and `MAJOR` findings (and clean `MINOR` items) from `carbon`.
-2. Run `cargo fmt --all` and affected fast inner-loop checks first; once every fast check exits `0`, run `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1` (with `cmd /c "... vcvars64.bat ..."` if needed), plus any applicable conditional Android Gradle or supply-chain checks.
-3. Inspect `docs/verification/latest-report.md` to confirm **PASS**.
+*Run only if Stage 5 reported `>= 1` `BLOCKER` or `MAJOR` finding.*
 
-## Stage 7: `carbon` Re-review Loop
+1. Address all `BLOCKER` and `MAJOR` findings (and any directly adjacent `MINOR` items in the same hunk).
+2. Re-run `cargo fmt --all` (if Rust changed), fast inner-loop tests for the edited files, and `scripts/verify-all.ps1 -Profile affected` (or `-Profile full` only in Protocol / Boundary Mode).
 
-1. Keep `carbon-impl` alive in `waiting` state (0 token cost) during Stage 6, then wake it via `post_message` (`@carbon-impl ...`) with the list of fixes, updated **absolute file paths**, refreshed diff summary/hunks (or scratch diff path), and local verification results; await `@coordinator [done]` and inspect via `read_board`.
-2. If `carbon-impl` reports any remaining `BLOCKER` or `MAJOR` (or a new regression), return to Stage 6 and repeat.
-3. Proceed to Stage 8 **only** when `carbon-impl` returns Verdict **`APPROVE`** with 0 `BLOCKER` and 0 `MAJOR` findings (and `git status -sb` confirms no unintended reviewer edits).
+## Stage 7: Focused `carbon` Re-review
+
+*Run only after Stage 6 fixes (or post-PR commits that alter runtime/security/formal logic).*
+
+1. Refresh `<Artifact Directory Path>/scratch/issue-<N>-fix.patch` (showing the delta since Stage 5 or refreshed full patch) and wake the waiting `carbon-impl` worker via `post_message` (`@carbon-impl ...`) with the exact fixes and verification summary; await `@coordinator [done]` and read via `read_board`.
+2. Repeat Stage 6–7 only if a `BLOCKER` or `MAJOR` remains. Once `carbon-impl` confirms 0 `BLOCKER` and 0 `MAJOR`, proceed to Stage 8.
 
 ## Stage 8: Commit, PR, CI Watch & Merge
 
-1. Check `git status -sb`. **Never** run `git add -A` or `git add .`. Stage explicit file paths belonging to Issue `#<N>` only (never stage unrelated local untracked files). Note that `docs/verification/latest-report.md` is tracked in git, overwritten by `scripts/verify-all.ps1`, and checked in `.github/PULL_REQUEST_TEMPLATE.md` — stage it intentionally after confirming it reflects the final PASS run. Inspect `git diff --cached --stat` and `git diff --cached` before committing.
-2. Commit with a conventional commit message referencing `(#<N>)` and push (`git push -u origin <branch>`). After inspecting `git status -sb` and `git diff --cached --stat`, you may batch `git commit`, `git push`, and `gh pr create --body-file` in a single shell call.
-3. Create the PR targeting `main` following `.github/PULL_REQUEST_TEMPLATE.md` with `Closes #<N>` in the body. **Never** pass Markdown via PowerShell double-quoted here-strings (`@"..."@`) + `--body` (PowerShell interprets backticks as escapes); write UTF-8 (no BOM) to a file and pass `--body-file`, then verify with `gh pr view --json body` (see [kanban-gh-commands.md](./references/kanban-gh-commands.md)).
-   - *Kanban Status during PR review*: Keep the card in **`In Progress`** on Project `#1` (since Project `#1` uses `Todo` / `In Progress` / `Done`; if an `In Review` option is added later, transition to it via `kanban.ps1`). GitHub automatically links the PR under `Linked pull requests`.
-4. Wait ~10s after `git push` (so GitHub Actions registers runs) and watch all CI checks (`gh pr checks <PR_NUMBER> -R heishi1HUMANITY/local-pass --watch --interval 15`).
-   - If any CI job fails, inspect `gh run view <run_id> -R heishi1HUMANITY/local-pass --log-failed` and reproduce locally via unit tests before pushing diagnostic commits to the PR branch; once fixed, re-verify, push, and **return to Stage 7** for focused `carbon` re-review via `post_message` to `@carbon-impl` (or spawn a fresh `carbon-impl-2` on Gemini 4 Carbon if `carbon-impl` was already killed) before merging so the `APPROVE` invariant holds for the exact merged commit. **Never merge with failing CI.**
-5. Once all CI checks pass and `carbon` has approved the final commit, retire any remaining reviewer worker (`swarm{action:"kill", name:"carbon-impl"}`) and merge the PR (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge --delete-branch`).
+1. Check `git status -sb`:
+   - **Do NOT commit timestamp/scoped-run churn in `docs/verification/latest-report.md`** unless the issue explicitly modifies verification reporting or the TLA+ model inventory (`git checkout -- docs/verification/latest-report.md` before staging so concurrent PRs never conflict and `-Profile affected` runs cleanly).
+   - **Never** run `git add -A` or `git add .`; stage explicit file paths belonging to the issue/wave only. Inspect `git diff --cached --stat`.
+2. Commit with a conventional commit message referencing `(#<N>)` (or `(#A, #B)` in Wave Mode), push (`git push -u origin <branch>`), and create the PR targeting `main` using `--body-file` (UTF-8 no BOM in `$env:TEMP`; see [kanban-gh-commands.md](./references/kanban-gh-commands.md)) with `Closes #<N>` in the body.
+3. Wait ~10s after `git push` and watch CI checks (`gh pr checks <PR_NUMBER> -R heishi1HUMANITY/local-pass --watch --interval 15`):
+   - **Transient infra failures** (e.g., Maven Central HTTP 429, runner network glitch): rerun failed jobs via `gh run rerun <run_id> -R heishi1HUMANITY/local-pass --failed` — zero code changes, zero re-review.
+   - **Non-runtime CI fixes** (e.g., formatting, workflow YAML syntax, doc link): fix locally, run the relevant fast check, and push — **no** Stage 7 `carbon-impl` re-review required.
+   - **Runtime / security / crypto / TLA+ code fixes**: reproduce via unit test, fix, run `-Profile affected`, push, and send the delta hunk to `@carbon-impl` (Stage 7) before merging. **Never merge with failing CI.**
+4. Once all required CI checks pass, retire any live reviewer worker (`swarm{action:"kill", name:"carbon-impl"}`) and merge (`gh pr merge <PR_NUMBER> -R heishi1HUMANITY/local-pass --merge --delete-branch`).
 
 ## Stage 9: Sync `main`, Mandatory Branch/Worktree Cleanup, Kanban `Done` & Final Report
 
-1. **Always delete merged branches and worktrees immediately after PR merge** (never leave merged feature/swarm branches or linked worktrees behind):
-   - First, remove any linked worktree created for the PR or swarm workers (`git worktree list`, `git worktree remove <worktree-path>`, `git worktree prune`) — worktrees MUST be removed before deleting their checked-out branches.
-   - Switch back to `main`, fast-forward (`git pull --ff-only origin main`), and delete the merged feature branch (and any remaining `swarm-*` branches) locally (`git branch -d <branch>`) and remotely (`if (git ls-remote --heads origin "<branch>") { git push origin --delete "<branch>" }`), followed by `git fetch --prune origin`.
-   - Verify cleanup with `git worktree list` (primary checkout only) and `git branch -vv` (no merged feature or `swarm-*` branches remaining).
-2. Confirm PR state is `MERGED` and Issue `#<N>` state is `CLOSED`.
-3. Move the Kanban card(s) to **`Done`** (and run `kanban.ps1 -Action next` to confirm newly unblocked downstream issues):
+1. **Delete merged branches and worktrees immediately**:
+   - Remove any linked worktree first (`git worktree list`, `git worktree remove <path>`, `git worktree prune`).
+   - Switch to `main`, fast-forward (`git pull --ff-only origin main`), delete the merged local branch (`git branch -d <branch>`) and remote branch if still present, and run `git fetch --prune origin`.
+   - Confirm clean state with `git worktree list` and `git branch -vv`.
+2. Confirm PR is `MERGED` and Issue(s) are `CLOSED`, move Kanban card(s) to **`Done`**, and check newly unblocked issues:
    ```powershell
    powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action set -Issue <N> -Status "Done"
    powershell -ExecutionPolicy Bypass -File "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1" -Action next
    ```
-4. Report to the user: PR link, `carbon` final verdict, CI job summary, Issue/Kanban status, and newly unblocked `READY` ticket(s).
+3. Report concisely to the user: PR link, Delivery Mode, `carbon` verdict (if applicable), CI status, and next `READY` ticket(s).

@@ -11,16 +11,16 @@
 
 ## Tasks
 - [ ] Implement the fix in `<module>` while preserving `LP-ARCH-001` / `LP-ARCH-002` boundaries.
-- [ ] Promote downward: add deterministic enforcement in `<types | scripts/guardrails.mjs | property test | formal/*.tla>`.
+- [ ] Promote downward: add deterministic enforcement in `<types | scripts/guardrails/<domain>.mjs | property test | formal/*.tla>`.
 - [ ] Add regression tests covering both nominal and adversarial/race paths.
 
 ## Verification Plan
-- [ ] `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1` (`docs/verification/latest-report.md` -> PASS)
-- [ ] (If Android/Spec touched) `.\android\gradlew.bat -p android testDebugUnitTest compileDebugAndroidTestKotlin :app:licensee --no-daemon`
+- [ ] `powershell -ExecutionPolicy Bypass -File scripts/verify-all.ps1 -Profile affected` (or `-Profile full` when touching cross-cutting `spec/`, `formal/`, or Android conformance inventory)
+- [ ] (Only if Android dependencies changed) `.\android\gradlew.bat -p android :app:licensee` + `node scripts/check-licenses.mjs --android-licenses ...`
 
 ## Acceptance Criteria
 - `<InvariantName>` holds across implementation and tests with zero residual secret/state leak.
-- All automated guardrails, unit/property/conformance tests, and TLA+ checks pass.
+- All automated guardrails, affected unit/property/conformance tests, and CI checks pass.
 ```
 
 ---

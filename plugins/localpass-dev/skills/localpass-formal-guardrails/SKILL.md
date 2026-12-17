@@ -31,15 +31,24 @@ Existing rule families:
 - `LP-DOC-002` (English-only repository `.md` files except root `README.ja.md`)
 - `LP-CI-001` (40-char SHA-pinned GitHub Actions, `--locked` Cargo across workflows/scripts/`build-extension-wasm.mjs`/`run-scenarios.mjs`, `npm ci`, `./android/gradlew`, committed `Cargo.lock`)
 
+### Modular Guardrails Layout (`scripts/guardrails/`)
+`scripts/guardrails.mjs` is a thin CLI entrypoint and barrel re-exporter over domain modules so you only read and test the 15–35 KB domain file you are modifying:
+- `scripts/guardrails/shared.mjs` — File walkers, comment/literal maskers (`stripRustTestSection`, `stripTsComments`, `stripKotlinComments`, `stripXmlComments`, `stripPsComments`), and Markdown/TLA+ parsers
+- `scripts/guardrails/arch.mjs` — `LP-ARCH-001`, `LP-ARCH-002`, `LP-SEC-001` (extension boundaries), `LP-SEC-003` + `scripts/guardrails/arch.test.mjs`
+- `scripts/guardrails/android.mjs` — `LP-SEC-002` (`SENSITIVE_ACTIVITIES`, Manifest, Keystore, SensitiveWindow, PairingStore) + `scripts/guardrails/android.test.mjs`
+- `scripts/guardrails/security-slop.mjs` — `LP-SEC-001` (installer), `LP-SEC-004`, `LP-SEC-005`, `LP-SLOP-001` + `scripts/guardrails/security-slop.test.mjs`
+- `scripts/guardrails/spec-docs-ci.mjs` — `LP-SPEC-001`, `LP-DOC-001`, `LP-DOC-002`, `LP-CI-001` + `scripts/guardrails/spec-docs-ci.test.mjs`
+
 ### Procedure
-1. Strip comments before scanning code where appropriate (`stripRustTestSection`, `stripTsComments`, `stripKotlinComments`, `stripXmlComments`, `stripHashCommentsPerLine`) so explanatory comments or `#[cfg(test)]` modules do not trigger false positives or mask missing production constants.
-2. Register any new `check*(root, violations)` function inside `runGuardrails(root)` and export it for unit testing.
-3. Add **both** passing and failing temporary-directory fixture tests in `scripts/guardrails.test.mjs` (plus a real-repo pass assertion `assert.deepEqual(check*(REPO_ROOT), [])`).
-4. If you introduce a new `LP-*` ID and reference it in `docs/FEATURE_MAP.md`, ensure the ID string literal (`"LP-..."`) appears in non-comment code in `scripts/guardrails.mjs` (`LP-DOC-001` validates all `LP-*` IDs mentioned in `docs/FEATURE_MAP.md`).
-5. Verify quickly (< 3 seconds):
+1. Read **only** the target `scripts/guardrails/<domain>.mjs` (and `shared.mjs` if adding a helper) — never read all modules when modifying one rule family.
+2. Strip comments/literals before scanning code so comments or `#[cfg(test)]` sections do not trigger false positives or mask missing production constants.
+3. Export any new `check*(root, violations)` function from its domain module, re-export it in `scripts/guardrails.mjs`, and register it inside `runGuardrails(root)`.
+4. Add **both** passing and failing temporary-directory fixture tests in the matching `scripts/guardrails/<domain>.test.mjs` (plus a real-repo pass assertion `assert.deepEqual(check*(REPO_ROOT), [])`).
+5. If introducing a new `LP-*` ID referenced in `docs/FEATURE_MAP.md`, ensure the ID string literal (`"LP-..."`) appears in non-comment code under `scripts/guardrails/` (`LP-DOC-001` scans `scripts/guardrails.mjs` and `scripts/guardrails/*.mjs`).
+6. Verify quickly (< 2 seconds):
    ```powershell
    node scripts/guardrails.mjs
-   node --test scripts/guardrails.test.mjs
+   node --test scripts/guardrails/<domain>.test.mjs
    ```
 
 ---
@@ -50,7 +59,7 @@ Every TLA+ specification in `formal/<Model>.tla` MUST have a matching `formal/<M
 
 1. `scripts/verify-all.ps1` — `$models = @( @{ name = "<Model>"; deadlock = $true|$false }, ... )`
 2. `.github/workflows/ci.yml` — `formal-tla` job (`for model in ...`)
-3. `docs/FEATURE_MAP.md`:
+3. `docs/FEATURE_MAP.md` (read the top index + target `## FEAT-0X` section slice only):
    - `[<Model>.tla](../formal/<Model>.tla) (\`Action1\`, \`Action2\`)` — **Every** backticked action/operator in parentheses is parsed and verified against `OpName ==` definitions in `formal/<Model>.tla` (excluding commented-out operators).
    - `\`<Model>.cfg\`: \`Inv1\`, \`Prop2\`` — **Every** backticked property/invariant is parsed and verified against active `INVARIANT(S)` / `PROPERTY` / `PROPERTIES` entries in `formal/<Model>.cfg`.
    - Every relative link and backticked repo path in `docs/FEATURE_MAP.md` must exist on disk.

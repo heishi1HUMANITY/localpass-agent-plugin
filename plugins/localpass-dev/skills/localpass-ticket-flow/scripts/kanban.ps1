@@ -590,12 +590,12 @@ if ($Action -eq "next") {
         }
     }
 
-    # Suggest P2 Wave bundles if 2+ READY P2 issues share an area
-    $readyP2 = @($ready | Where-Object { $_.Priority -eq "P2" -and -not $_.IsCheckpoint })
-    if ($readyP2.Count -ge 2) {
-        $groups = $readyP2 | Group-Object PrimaryArea | Where-Object { $_.Count -ge 2 }
+    # Suggest Wave bundles if 2+ READY P1 or P2 issues share the same Priority and PrimaryArea
+    $waveCandidates = @($ready | Where-Object { ($_.Priority -in @("P1", "P2")) -and -not $_.IsCheckpoint })
+    if ($waveCandidates.Count -ge 2) {
+        $groups = $waveCandidates | Group-Object { "$($_.Priority):$($_.PrimaryArea)" } | Where-Object { $_.Count -ge 2 }
         if ($groups) {
-            Write-Host "`n--- SUGGESTED P2 WAVE BUNDLES (Same-Area Cohesive PRs) ---"
+            Write-Host "`n--- SUGGESTED WAVE BUNDLES (Same-Priority & Same-Area Cohesive PRs) ---"
             foreach ($g in ($groups | Sort-Object Count -Descending)) {
                 $ids = ($g.Group | Sort-Object Number | ForEach-Object { "#$($_.Number)" }) -join ", "
                 Write-Host ("  Wave [{0}] ({1} issues): {2}" -f $g.Name, $g.Count, $ids)

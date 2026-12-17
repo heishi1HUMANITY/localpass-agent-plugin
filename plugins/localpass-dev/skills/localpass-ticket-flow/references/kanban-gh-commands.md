@@ -67,10 +67,9 @@ $prBody = @'
 - Summary of change: ...
 
 ## Verification Artifacts (Review First)
-- [x] Updated/inspected `docs/verification/latest-report.md` via `scripts/verify-all.ps1`
-- [x] `node scripts/guardrails.mjs` passed (`LP-ARCH`, `LP-SEC`, `LP-SLOP`, `LP-SPEC`, `LP-DOC`)
-- [x] `cargo fmt --all -- --check` & `cargo clippy --workspace --all-targets -- -D warnings` passed
-- [x] Property tests (`property_invariants` & `extension/tests/property.test.ts`) and state-machine model (`state_machine_model`) passed
+- [x] Ran `scripts/verify-all.ps1 -Profile affected` (or `-Profile full` for protocol/formal/cross-cutting changes)
+- [x] `node scripts/guardrails.mjs` passed (`LP-ARCH`, `LP-SEC`, `LP-SLOP`, `LP-SPEC`, `LP-DOC`, `LP-CI`)
+- [x] Affected Rust / Extension / Android unit, property, and conformance checks passed
 - [x] Formal / conformance / state-chart impact checked (`formal/*.tla`, `docs/verification/tla-coverage-report.md`, `docs/verification/state-chart.md`)
 
 ## Codebase Gardening Checklist
@@ -87,11 +86,12 @@ Remove-Item $bodyFile -Force -ErrorAction SilentlyContinue
 # Wait ~10s after git push so Actions registers runs, then watch all CI checks until completion:
 & $gh pr checks <PR_NUM> -R $repo --watch --interval 15
 
-# Inspect failed CI logs if any check fails:
+# Inspect failed CI logs (or rerun transient external 429/network flakes without re-review):
 & $gh run list -R $repo --branch "<BRANCH>" --limit 5 --json databaseId,workflowName,status,conclusion
 & $gh run view <RUN_ID> -R $repo --log-failed
+& $gh run rerun <RUN_ID> -R $repo --failed
 
-# Merge once all checks pass and carbon has approved the exact final commit:
+# Merge once required checks pass (and carbon-impl approved any runtime/security code commits):
 & $gh pr merge <PR_NUM> -R $repo --merge --delete-branch
 
 # Mandatory post-merge cleanup — ALWAYS remove linked worktrees first, then sync main and delete merged branches:

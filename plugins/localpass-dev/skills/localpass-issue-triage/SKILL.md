@@ -26,13 +26,13 @@ Use this skill whenever the user asks to create a GitHub Issue, turn review/audi
    $kanban = "C:/Users/iwann/git/localpass-agent-plugin/plugins/localpass-dev/skills/localpass-ticket-flow/scripts/kanban.ps1"
    powershell -ExecutionPolicy Bypass -File $kanban -Action graph
    ```
-4. **Prevent micro-ticket sprawl**:
-   - If a finding is already covered by an existing open issue's scope/tasks, do not file a duplicate.
-   - Keep `P0`/`P1` issues atomic and crisp; for small `P2` (or audit `P3`) items touching the same feature/module, merge tightly coupled doc/code fixes or keep them cleanly scoped by primary `Area` so they can be bundled in `Wave Mode` during `localpass-ticket-flow`.
+4. **Right-size tickets (prevent both mega-ticket bloat and micro-ticket sprawl)**:
+   - **No multi-epic mega-tickets**: Never pack 3+ independent subsystems (e.g., instrumenting all 3 runtimes + authoring new TLA+ model adapters + rewriting CI runners across >15 files) into a single issue. Split oversized epics along clean deliverable seams (e.g., 1 runtime or 1 formal adapter group per issue, ideally `<= 12–15` touched files) and connect them with native `blocked_by` edges (`kanban.ps1 -Action depend`).
+   - **No micro-ticket sprawl**: If a finding is already covered by an open issue, do not file a duplicate. Keep `P1` / `P2` items cleanly scoped by primary `Area` so cohesive same-area fixes (2–4 tickets) can be delivered together in `Wave Mode` during `localpass-ticket-flow`.
 5. Map the problem or feature to:
-   - **`FEAT-01`..`FEAT-09`** in `docs/FEATURE_MAP.md`
+   - **`FEAT-01`..`FEAT-09`** in `docs/FEATURE_MAP.md` (read the top index + specific `## FEAT-0X` section only)
    - **Protocol / Crypto sections** in `spec/protocol.md`
-   - **Guardrail rules (`LP-*`)** in `scripts/guardrails.mjs` and **TLA+ invariants** in `formal/*.tla` (`.cfg`).
+   - **Guardrail rules (`LP-*`)** in `scripts/guardrails/` (`scripts/guardrails.mjs`) and **TLA+ invariants** in `formal/*.tla` (`.cfg`).
 
 ## 2. Title & Label Taxonomy (Mandatory)
 

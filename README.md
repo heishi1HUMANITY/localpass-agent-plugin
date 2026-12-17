@@ -5,14 +5,14 @@ Standalone Antigravity plugin repository bundling LocalPass's **Issue-Driven Dev
 ## Bundled Skills
 
 1. **`localpass-ticket-flow`** (`plugins/localpass-dev/skills/localpass-ticket-flow/`)
-   - End-to-end issue delivery loop: GitHub Projects v2 Kanban inspection (`Todo` / `In Progress` / `Done`), spec-aligned design, independent Gemini 4 Carbon (`swarm`) design review, branch creation (`<type>/issue-<N>-<slug>`), unified verification gate (`scripts/verify-all.ps1` + conditional Android Gradle + supply-chain audits), fresh Gemini 4 Carbon (`swarm`) implementation review & re-review loop, PR creation (`Closes #<N>`), CI watch, merge, and Kanban completion.
-   - Includes a zero-dependency PowerShell helper (`scripts/kanban.ps1`) for reliable Kanban inspection, item addition, and field updates (`Status`, `Priority`, `Track`, `Area`).
+   - End-to-end issue delivery loop with risk-tiered Delivery Modes (`Fast-Track`, `Standard`, `Protocol / Boundary`, and `Wave`), skipping redundant design reviews by default, running scoped verification (`scripts/verify-all.ps1 -Profile affected` / `full`), executing focused diff-first Gemini 4 Carbon (`swarm`) implementation reviews, PR creation (`Closes #<N>`), CI watch, merge, and worktree/branch cleanup.
+   - Includes a zero-dependency PowerShell helper (`scripts/kanban.ps1`) for critical-path DAG selection (`-Action next`), cohesive `P1`/`P2` Wave bundle suggestions, native `blocked_by` wiring, and Project `#1` field updates.
 
 2. **`localpass-issue-triage`** (`plugins/localpass-dev/skills/localpass-issue-triage/`)
-   - Structured issue creation, security/bug/feature triage, label taxonomy (`priority:p0..p2`, `track:*`, `area:*`), `FEAT-01..FEAT-09` & `LP-*` mapping, and automatic registration + field assignment on GitHub Projects v2 (`LocalPass Roadmap & Security Kanban`, Project `#1`).
+   - Structured issue creation, mega-ticket decomposition (`<= 12–15` files per single-concern ticket), label & Phase Milestone taxonomy (`priority:p0..p2`, `track:*`, `area:*`), `FEAT-01..FEAT-09` & `LP-*` mapping, and bidirectional DAG registration on Project `#1`.
 
 3. **`localpass-formal-guardrails`** (`plugins/localpass-dev/skills/localpass-formal-guardrails/`)
-   - Inverted Pyramid (`Promote Downward`) runbook for authoring/updating `scripts/guardrails.mjs` (`LP-*` rules + unit tests), maintaining 4-file synchronization across all 14 TLA+ models (`formal/*.tla` + `.cfg`), running TLC v1.7.4, and updating bidirectional conformance adapters/traces (`formal/conformance/`).
+   - Inverted Pyramid (`Promote Downward`) runbook for authoring/testing modular guardrails (`scripts/guardrails/*.mjs` + `scripts/guardrails.mjs`), maintaining 4-file synchronization across all 14 TLA+ models (`formal/*.tla` + `.cfg`), running TLC v1.7.4, and updating bidirectional conformance adapters/traces (`formal/conformance/`).
 
 ## Installation on Any Machine
 
